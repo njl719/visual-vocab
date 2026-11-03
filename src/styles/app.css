@@ -4227,3 +4227,126 @@ a:hover .mark-needle,
 .streak-panel .mini-stats div:first-child dd {
   color: var(--ochre);
 }
+
+/* ---------- 图片 QA 审核台（#/qa） ---------- */
+.qa-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 18px clamp(16px, 4vw, 32px) 48px;
+  min-height: 100dvh;
+}
+.qa-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.qa-title {
+  font: 600 20px/1.2 var(--serif);
+  margin: 0;
+}
+.qa-progress {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--ink-2, #8A8C96);
+}
+.qa-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.qa-toolbar-gap {
+  flex: 1;
+}
+.qa-filter {
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.qa-filter.is-on {
+  background: var(--mark, #f3ecdf);
+  font-weight: 600;
+}
+.qa-sync-note {
+  font-size: 12px;
+  color: var(--ink-2, #8A8C96);
+  margin: 0 0 10px;
+}
+.qa-empty {
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--ink-2, #8A8C96);
+}
+.qa-card {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+}
+.qa-meta {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2, #8A8C96);
+  margin: 0;
+}
+.qa-art {
+  margin: 0;
+  width: min(420px, 100%);
+}
+.qa-art img {
+  width: 100%;
+  border-radius: 20px;
+  box-shadow: var(--shadow, 0 8px 30px rgba(0, 0, 0, 0.18));
+  display: block;
+}
+.qa-info {
+  text-align: center;
+  max-width: 560px;
+}
+.qa-info h2 {
+  margin: 0 0 4px;
+  font-size: 26px;
+}
+.qa-sense {
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.qa-cue {
+  color: var(--ink-2, #8A8C96);
+  font-size: 14px;
+  margin: 0;
+}
+.qa-warn {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--terra, #C4573A);
+}
+.qa-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.qa-reject-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.qa-reject-group .btn {
+  padding: 8px 14px;
+  font-size: 14px;
+}
+.qa-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-2, #8A8C96);
+  font-size: 13px;
+}

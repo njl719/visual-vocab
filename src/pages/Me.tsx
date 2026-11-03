@@ -177,6 +177,11 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
               </div>
             </Field>
           )}
+          <Field label="图片 QA 审核" hint="逐张过目扩充批次的场景图，标记合格或退回；结果同步到本地管线，供人工语义 QA 使用。">
+            <a className="btn btn-ghost" href="#/qa">
+              进入审核台
+            </a>
+          </Field>
         </section>
 
         <section className="panel">

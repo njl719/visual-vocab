@@ -11,6 +11,68 @@ function localMedia(
 ) {
   const route = (req.url || "").split("?")[0];
   const root = path.resolve(".local");
+  // --- 视觉扩充批次 QA 审核通道（仅开发/预览服务器，私有数据不出 .local）---
+  const qaBatch = route.match(/^\/local\/qa-expansion\/batch\/(b\d{3}-\d{4}-\d{4})\/([\w-]+\.svg)$/);
+  if (req.method === "GET" && qaBatch) {
+    const file = path.join(root, "visual-expansion/batches", qaBatch[1], "images", qaBatch[2]);
+    if (!fs.existsSync(file)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("Content-Type", "image/svg+xml");
+    res.setHeader("Cache-Control", "private, no-store");
+    fs.createReadStream(file).pipe(res);
+    return;
+  }
+  if (req.method === "GET" && route === "/local/qa-expansion/index.json") {
+    const batchesDir = path.join(root, "visual-expansion/batches");
+    const payload: { batches: unknown[]; total: number } = { batches: [], total: 0 };
+    try {
+      for (const dir of fs.readdirSync(batchesDir).sort()) {
+        const manifestPath = path.join(batchesDir, dir, "scene-manifest.json");
+        if (!fs.existsSync(manifestPath)) continue;
+        const data = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+        const items = (data.items || []).map((it: { image?: string }) => ({
+          ...it,
+          image: it.image ? `/local/qa-expansion/batch/${dir}/${path.basename(it.image)}` : null,
+        }));
+        payload.batches.push({ batch: dir, semantic_review_status: data.semantic_review_status, items });
+        payload.total += items.length;
+      }
+    } catch {
+      res.statusCode = 500;
+      res.end();
+      return;
+    }
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.end(JSON.stringify(payload));
+    return;
+  }
+  if (req.method === "POST" && route === "/local/qa-expansion/verdicts") {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size <= 8_000_000) chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const outDir = path.join(root, "visual-expansion/qa-triage");
+        fs.mkdirSync(outDir, { recursive: true });
+        const file = path.join(outDir, "app-verdicts.json");
+        fs.writeFileSync(file, JSON.stringify(parsed, null, 2), "utf8");
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ ok: true, saved: file }));
+      } catch {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false }));
+      }
+    });
+    return;
+  }
   if (route === "/local/catalog.json") {
     const file = path.join(root, "catalog.json");
     if (!fs.existsSync(file)) {
