@@ -40,6 +40,7 @@ export function QaReview() {
   const [filter, setFilter] = useState<Filter>("todo");
   const [cursor, setCursor] = useState(0);
   const [syncedAt, setSyncedAt] = useState<string | null>(null);
+  const [severitySort, setSeveritySort] = useState(false);
 
   useEffect(() => {
     setVerdicts(loadVerdicts());
@@ -60,11 +61,22 @@ export function QaReview() {
   }, [items]);
 
   const visible = useMemo(() => {
-    if (filter === "priority") return items.filter((it) => it.group === "abstract" || it.group === "confusable_or_polysemy");
-    if (filter === "collide") return items.filter((it) => (sceneUse.get(`${it.background}|${[...(it.assets ?? [])].sort().join(",")}`) ?? []).some((w) => w !== it.headword));
-    if (filter === "todo") return items.filter((it) => !verdicts[it.id]);
-    return items;
-  }, [items, filter, verdicts, sceneUse]);
+    let list: typeof items;
+    if (filter === "priority") list = items.filter((it) => it.group === "abstract" || it.group === "confusable_or_polysemy");
+    else if (filter === "collide") list = items.filter((it) => (sceneUse.get(`${it.background}|${[...(it.assets ?? [])].sort().join(",")}`) ?? []).some((w) => w !== it.headword));
+    else if (filter === "todo") list = items.filter((it) => !verdicts[it.id]);
+    else list = items;
+    if (severitySort) {
+      const rank = (it: (typeof items)[number]) => {
+        const ts = it.triage ?? [];
+        if (ts.some((t) => t.startsWith("A:"))) return 0;
+        if (ts.some((t) => t.startsWith("D:"))) return 1;
+        return ts.length ? 2 : 3;
+      };
+      list = [...list].sort((a, b) => rank(a) - rank(b));
+    }
+    return list;
+  }, [items, filter, verdicts, sceneUse, severitySort]);
 
   const current = visible[Math.min(cursor, visible.length - 1)];
   const judged = Object.keys(verdicts).length;
@@ -145,10 +157,19 @@ export function QaReview() {
           </button>
         ))}
         <select className="qa-batch-select" value={current?.batch ?? ""} onChange={(e) => { setFilter("all"); const idx = items.findIndex((it) => it.batch === e.target.value); setCursor(Math.max(0, idx)); }} aria-label="跳转到批次">
-          {[...new Set(items.map((it) => it.batch))].map((b) => (
-            <option key={b} value={b}>{b}</option>
-          ))}
+          {[...new Set(items.map((it) => it.batch))].map((b) => {
+            const batchItems = items.filter((it) => it.batch === b);
+            const done = batchItems.filter((it) => verdicts[it.id]).length;
+            return (
+              <option key={b} value={b}>
+                {b}（{done}/{batchItems.length}）
+              </option>
+            );
+          })}
         </select>
+        <button className={`qa-filter ${severitySort ? "is-on" : ""}`} onClick={() => setSeveritySort((s) => !s)} title="A 类语义脱钩优先，其次 D 类构图碰撞">
+          按预审排序
+        </button>
         <span className="qa-toolbar-gap" />
         <button className="btn btn-ghost" onClick={sync}>
           <Upload size={16} /> 同步到管线
@@ -178,7 +199,7 @@ export function QaReview() {
             {(current.triage?.length ?? 0) > 0 && (
               <p className="qa-triage-badges">
                 {current.triage!.map((t, i) => (
-                  <span key={i} className={`qa-badge ${t.startsWith("A:") ? "is-high" : ""}`}>
+                  <span key={i} className={`qa-badge ${t.startsWith("A:") ? "is-high" : t.startsWith("D:") ? "is-mid" : "is-low"}`}>
                     {t}
                   </span>
                 ))}
