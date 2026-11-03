@@ -11,6 +11,33 @@ function localMedia(
 ) {
   const route = (req.url || "").split("?")[0];
   const root = path.resolve(".local");
+  // --- 扩充词发音：按稳定 ID 取源包音频（audio-map.json 由 build_audio_map.py 生成）---
+  const audioById = route.match(/^\/local\/audio\/(rb27-[\w-]+)\/(uk|us)$/);
+  if (req.method === "GET" && audioById) {
+    try {
+      const mapPath = path.join(root, "redbook-2027/audio-map.json");
+      if (!fs.existsSync(mapPath)) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      const entry = JSON.parse(fs.readFileSync(mapPath, "utf8"))[audioById[1]];
+      const stored = entry?.[audioById[2]];
+      const file = stored && path.join(root, "redbook-2027/unpacked", stored);
+      if (!file || !fs.existsSync(file)) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Cache-Control", "private, no-store");
+      fs.createReadStream(file).pipe(res);
+    } catch {
+      res.statusCode = 500;
+      res.end();
+    }
+    return;
+  }
   // --- 视觉扩充批次 QA 审核通道（仅开发/预览服务器，私有数据不出 .local）---
   const qaBatch = route.match(/^\/local\/qa-expansion\/batch\/(b\d{3}-\d{4}-\d{4})\/([\w-]+\.svg)$/);
   if (req.method === "GET" && qaBatch) {
@@ -36,6 +63,12 @@ function localMedia(
         const t = JSON.parse(fs.readFileSync(triagePath, "utf8"));
         for (const f of t.flags || []) triage[f.id] = f.checks || [];
       }
+      // 发音映射（scripts/build_audio_map.py 产出）：词条按 ID 带出发音 URL。
+      let audioMap: Record<string, Record<string, string>> = {};
+      const audioMapPath = path.join(root, "redbook-2027/audio-map.json");
+      if (fs.existsSync(audioMapPath)) {
+        audioMap = JSON.parse(fs.readFileSync(audioMapPath, "utf8"));
+      }
       for (const dir of fs.readdirSync(batchesDir).sort()) {
         const manifestPath = path.join(batchesDir, dir, "scene-manifest.json");
         if (!fs.existsSync(manifestPath)) continue;
@@ -44,6 +77,8 @@ function localMedia(
           ...it,
           image: it.image ? `/local/qa-expansion/batch/${dir}/${path.basename(it.image)}` : null,
           triage: (it.id && triage[it.id]) || [],
+          uk: it.id && audioMap[it.id]?.uk ? `/local/audio/${it.id}/uk` : null,
+          us: it.id && audioMap[it.id]?.us ? `/local/audio/${it.id}/us` : null,
         }));
         payload.batches.push({ batch: dir, semantic_review_status: data.semantic_review_status, default_learning_enabled: data.default_learning_enabled === true, items });
         payload.total += items.length;

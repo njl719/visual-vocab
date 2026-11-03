@@ -10,6 +10,8 @@ export interface ExpansionItem {
   memory_cue?: string;
   group?: string;
   image?: string | null;
+  uk?: string | null;
+  us?: string | null;
 }
 
 export interface ExpansionBatch {
@@ -43,8 +45,8 @@ export function expansionToWords(
         tip: it.memory_cue ?? "",
         cefr: "B1",
         topic: "thinking",
-        m: it.image ? MEDIA.img : 0,
-        media: { img: it.image ?? null },
+        m: (it.image ? MEDIA.img : 0) | (it.uk ? MEDIA.uk : 0) | (it.us ? MEDIA.us : 0),
+        media: { img: it.image ?? null, uk: it.uk ?? null, us: it.us ?? null },
       };
       const ref: WordRef = {
         id: it.id,

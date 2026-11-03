@@ -8,7 +8,7 @@ const batches = [
     batch: "b001-0001-0100",
     default_learning_enabled: true,
     items: [
-      { id: "rb27-radiate-1", headword: "radiate", pos: "v.", target_sense: "显出，流露", memory_cue: "太阳发光", image: "/local/qa-expansion/batch/b001-0001-0100/0001-radiate.svg" },
+      { id: "rb27-radiate-1", headword: "radiate", pos: "v.", target_sense: "显出，流露", memory_cue: "太阳发光", image: "/local/qa-expansion/batch/b001-0001-0100/0001-radiate.svg", uk: "/local/audio/rb27-radiate-1/uk", us: "/local/audio/rb27-radiate-1/us" },
       { id: "rb27-rank-2", headword: "rank", pos: "n.", target_sense: "等级", memory_cue: "军衔", image: null },
     ],
   },
@@ -38,7 +38,8 @@ test("expansionToWords builds entries with cue as tip", () => {
   assert.deepEqual(e.senses, [{ pos: "v.", zh: "显出，流露", en: "" }]);
   assert.equal(e.tip, "太阳发光");
   assert.deepEqual(e.ex, []);
-  assert.deepEqual(e.media, { img: "/local/qa-expansion/batch/b001-0001-0100/0001-radiate.svg" });
+  assert.deepEqual(e.media, { img: "/local/qa-expansion/batch/b001-0001-0100/0001-radiate.svg", uk: "/local/audio/rb27-radiate-1/uk", us: "/local/audio/rb27-radiate-1/us" });
+  assert.equal(e.m & MEDIA.uk, MEDIA.uk);
 });
 
 test("expansionToWords skips malformed items and disabled batches", () => {
