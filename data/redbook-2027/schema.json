@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://visual-vocab.local/schema/redbook-2027-word.schema.json",
+  "title": "Visual Vocab 2027 Redbook word entry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id", "headword", "lemma", "pos", "section", "unit", "book_order",
+    "core_meaning_zh", "source", "verification_status", "sample_group"
+  ],
+  "properties": {
+    "id": { "type": "string", "pattern": "^rb27-[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "headword": { "type": "string", "minLength": 1 },
+    "lemma": { "type": "string", "minLength": 1 },
+    "pos": { "type": "string", "minLength": 1 },
+    "section": { "type": "string", "enum": ["必考词", "基础词", "超纲词"] },
+    "unit": { "type": "string", "minLength": 1 },
+    "book_order": { "type": "integer", "minimum": 1 },
+    "book_page": { "type": ["integer", "null"], "minimum": 1 },
+    "core_meaning_zh": { "type": "string", "minLength": 1 },
+    "source": { "$ref": "#/$defs/source" },
+    "verification_status": {
+      "type": "string",
+      "enum": ["unverified", "verified", "review_needed", "rejected"]
+    },
+    "sample_group": {
+      "type": "string",
+      "enum": ["concrete_noun", "action_verb", "attribute", "abstract", "confusable_or_polysemy"]
+    },
+    "ipa_uk": { "type": "string" },
+    "ipa_us": { "type": "string" },
+    "example_en": { "type": "string" },
+    "example_zh": { "type": "string" },
+    "example_origin": {
+      "type": "string",
+      "enum": ["original", "user_supplied", "open_license", "unknown"]
+    },
+    "visual_concept": { "type": "string" },
+    "notes": { "type": "string" }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "source_type", "title", "locator"],
+      "properties": {
+        "source_id": { "type": "string", "minLength": 1 },
+        "source_type": {
+          "type": "string",
+          "enum": ["user_owned_book", "publisher_official", "publisher_retail_listing", "open_license", "manual_research", "other"]
+        },
+        "title": { "type": "string", "minLength": 1 },
+        "locator": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "format": "uri" },
+        "isbn": { "type": "string" },
+        "license": { "type": "string" },
+        "attribution": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" }
+      }
+    }
+  }
+}
