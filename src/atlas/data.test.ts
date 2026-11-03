@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MEDIA } from "./types";
+import { expansionToWords } from "./expansion";
+
+const batches = [
+  {
+    batch: "b001-0001-0100",
+    default_learning_enabled: true,
+    items: [
+      { id: "rb27-radiate-1", headword: "radiate", pos: "v.", target_sense: "显出，流露", memory_cue: "太阳发光", image: "/local/qa-expansion/batch/b001-0001-0100/0001-radiate.svg" },
+      { id: "rb27-rank-2", headword: "rank", pos: "n.", target_sense: "等级", memory_cue: "军衔", image: null },
+    ],
+  },
+  {
+    batch: "b002-0101-0200",
+    default_learning_enabled: false,
+    items: [{ id: "rb27-rash-3", headword: "rash", pos: "adj.", target_sense: "轻率的", memory_cue: "冲动", image: "/x.svg" }],
+  },
+];
+
+test("expansionToWords maps enabled batches only", () => {
+  const out = expansionToWords(batches);
+  assert.equal(out.length, 2);
+  const [radiate, rank] = out.map((x) => x.ref);
+  assert.equal(radiate.id, "rb27-radiate-1");
+  assert.equal(radiate.word, "radiate");
+  assert.equal(radiate.zh, "v. 显出，流露");
+  assert.equal(radiate.cefr, 2);
+  assert.equal(radiate.media & MEDIA.img, MEDIA.img);
+  assert.equal(rank.media & MEDIA.img, 0);
+});
+
+test("expansionToWords builds entries with cue as tip", () => {
+  const out = expansionToWords(batches);
+  const e = out[0].entry;
+  assert.equal(e.w, "radiate");
+  assert.deepEqual(e.senses, [{ pos: "v.", zh: "显出，流露", en: "" }]);
+  assert.equal(e.tip, "太阳发光");
+  assert.deepEqual(e.ex, []);
+  assert.deepEqual(e.media, { img: "/local/qa-expansion/batch/b001-0001-0100/0001-radiate.svg" });
+});
+
+test("expansionToWords skips malformed items and disabled batches", () => {
+  const out = expansionToWords([
+    { batch: "bX", default_learning_enabled: true, items: [{ id: "", headword: "ghost" }, { id: "ok-1" }] },
+    { batch: "bY", items: [{ id: "y-1", headword: "off" }] },
+  ]);
+  assert.deepEqual(out, []);
+});

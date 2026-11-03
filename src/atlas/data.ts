@@ -1,5 +1,6 @@
 import type { Atlas, Entry, IndexRow, WordRef } from "./types";
 import { MEDIA } from "./types";
+import { expansionToWords, type ExpansionBatch } from "./expansion";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const url = (p: string) => `${BASE}/atlas/${p}`;
@@ -111,6 +112,18 @@ export async function loadPrivateAtlas(open: Atlas | null): Promise<Atlas | null
   }
   if (!res.ok || !(res.headers.get("content-type") || "").includes("json")) return null;
   const cat = (await res.json()) as { id: string; name: string; words: PrivateWord[] };
+  // 通过人工 QA 的扩充批次（default_learning_enabled=true）并入学习词库；
+  // 未通过的批次不出现在每日新词中。进度按稳定 ID 延续，不重置历史。
+  let expansion: { ref: WordRef; entry: Entry }[] = [];
+  try {
+    const qaRes = await fetch("/local/qa-expansion/index.json", { cache: "no-store" });
+    if (qaRes.ok && (qaRes.headers.get("content-type") || "").includes("json")) {
+      const qa = (await qaRes.json()) as { batches: ExpansionBatch[] };
+      expansion = expansionToWords(qa.batches ?? []);
+    }
+  } catch {
+    expansion = [];
+  }
   const entries = new Map<string, Entry>();
   const twins = new Map(open?.words.map((o) => [o.word.toLowerCase(), o]) ?? []);
   const words: WordRef[] = cat.words.map((w, order) => {
@@ -146,10 +159,22 @@ export async function loadPrivateAtlas(open: Atlas | null): Promise<Atlas | null
     };
   });
   const byId = new Map(words.map((w) => [w.id, w]));
+  // 扩充词条按稳定 ID 并入：跳过与样板重复的词头，进度不重置。
+  let expansionAdded = 0;
+  const seenWords = new Set(words.map((w) => w.word.toLowerCase()));
+  for (const { ref, entry } of expansion) {
+    if (byId.has(ref.id) || seenWords.has(ref.word.toLowerCase())) continue;
+    ref.order = words.length;
+    words.push(ref);
+    entries.set(entry.id, entry);
+    byId.set(ref.id, ref);
+    seenWords.add(ref.word.toLowerCase());
+    expansionAdded += 1;
+  }
   const pick = (ref: WordRef | Entry) => entries.get(ref.id)?.media;
   return {
     id: cat.id,
-    name: cat.name,
+    name: expansionAdded ? `${cat.name} · 扩充 ${expansionAdded} 词` : cat.name,
     kind: "private",
     count: words.length,
     examples: [...entries.values()].reduce((n, e) => n + e.ex.length, 0),

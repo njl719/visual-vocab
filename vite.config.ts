@@ -45,7 +45,7 @@ function localMedia(
           image: it.image ? `/local/qa-expansion/batch/${dir}/${path.basename(it.image)}` : null,
           triage: (it.id && triage[it.id]) || [],
         }));
-        payload.batches.push({ batch: dir, semantic_review_status: data.semantic_review_status, items });
+        payload.batches.push({ batch: dir, semantic_review_status: data.semantic_review_status, default_learning_enabled: data.default_learning_enabled === true, items });
         payload.total += items.length;
       }
     } catch {
