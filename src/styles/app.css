@@ -4350,3 +4350,31 @@ a:hover .mark-needle,
   color: var(--ink-2, #8A8C96);
   font-size: 13px;
 }
+.qa-batch-select {
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: inherit;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  max-width: 180px;
+}
+.qa-triage-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin: 8px 0 0;
+}
+.qa-badge {
+  font-size: 12px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: rgba(217, 160, 58, 0.16);
+  color: var(--ochre, #D9A03A);
+}
+.qa-badge.is-high {
+  background: rgba(196, 87, 58, 0.18);
+  color: var(--terra, #C4573A);
+  font-weight: 600;
+}

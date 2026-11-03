@@ -29,13 +29,21 @@ function localMedia(
     const batchesDir = path.join(root, "visual-expansion/batches");
     const payload: { batches: unknown[]; total: number } = { batches: [], total: 0 };
     try {
+      // 预审标记（scripts/qa_triage.py 产出）注入清单，供审核台显示徽标。
+      let triage: Record<string, string[]> = {};
+      const triagePath = path.join(root, "visual-expansion/qa-triage/triage.json");
+      if (fs.existsSync(triagePath)) {
+        const t = JSON.parse(fs.readFileSync(triagePath, "utf8"));
+        for (const f of t.flags || []) triage[f.id] = f.checks || [];
+      }
       for (const dir of fs.readdirSync(batchesDir).sort()) {
         const manifestPath = path.join(batchesDir, dir, "scene-manifest.json");
         if (!fs.existsSync(manifestPath)) continue;
         const data = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-        const items = (data.items || []).map((it: { image?: string }) => ({
+        const items = (data.items || []).map((it: { image?: string; id?: string }) => ({
           ...it,
           image: it.image ? `/local/qa-expansion/batch/${dir}/${path.basename(it.image)}` : null,
+          triage: (it.id && triage[it.id]) || [],
         }));
         payload.batches.push({ batch: dir, semantic_review_status: data.semantic_review_status, items });
         payload.total += items.length;

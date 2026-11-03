@@ -14,6 +14,8 @@ interface QaItem {
   background?: string;
   assets?: string[];
   image: string | null;
+  /** qa_triage.py 预审标记（如“A: 线索与义项无共享汉字…”）。 */
+  triage?: string[];
 }
 
 interface QaBatch {
@@ -22,7 +24,7 @@ interface QaBatch {
   items: QaItem[];
 }
 
-type Filter = "todo" | "priority" | "all";
+type Filter = "todo" | "priority" | "collide" | "all";
 
 const REJECT_LABEL: [QaRejectReason, string][] = [
   ["mismatch", "与义项不符"],
@@ -59,9 +61,10 @@ export function QaReview() {
 
   const visible = useMemo(() => {
     if (filter === "priority") return items.filter((it) => it.group === "abstract" || it.group === "confusable_or_polysemy");
+    if (filter === "collide") return items.filter((it) => (sceneUse.get(`${it.background}|${[...(it.assets ?? [])].sort().join(",")}`) ?? []).some((w) => w !== it.headword));
     if (filter === "todo") return items.filter((it) => !verdicts[it.id]);
     return items;
-  }, [items, filter, verdicts]);
+  }, [items, filter, verdicts, sceneUse]);
 
   const current = visible[Math.min(cursor, visible.length - 1)];
   const judged = Object.keys(verdicts).length;
@@ -132,15 +135,20 @@ export function QaReview() {
         {(
           [
             ["todo", "未审"],
-            ["priority", "优先组"],
+            ["priority", "优先组（抽象/易混）"],
+            ["collide", "碰撞簇"],
             ["all", "全部"],
           ] as [Filter, string][]
         ).map(([value, label]) => (
           <button key={value} className={`qa-filter ${filter === value ? "is-on" : ""}`} onClick={() => { setFilter(value); setCursor(0); }}>
             {label}
-            {value === "priority" ? "（抽象/易混）" : ""}
           </button>
         ))}
+        <select className="qa-batch-select" value={current?.batch ?? ""} onChange={(e) => { setFilter("all"); const idx = items.findIndex((it) => it.batch === e.target.value); setCursor(Math.max(0, idx)); }} aria-label="跳转到批次">
+          {[...new Set(items.map((it) => it.batch))].map((b) => (
+            <option key={b} value={b}>{b}</option>
+          ))}
+        </select>
         <span className="qa-toolbar-gap" />
         <button className="btn btn-ghost" onClick={sync}>
           <Upload size={16} /> 同步到管线
@@ -167,6 +175,15 @@ export function QaReview() {
             <h2 lang="en">{current.headword}</h2>
             <p className="qa-sense">{current.target_sense}</p>
             <p className="qa-cue">记忆线索：{current.memory_cue}</p>
+            {(current.triage?.length ?? 0) > 0 && (
+              <p className="qa-triage-badges">
+                {current.triage!.map((t, i) => (
+                  <span key={i} className={`qa-badge ${t.startsWith("A:") ? "is-high" : ""}`}>
+                    {t}
+                  </span>
+                ))}
+              </p>
+            )}
             {sceneMates.length > 0 && (
               <p className="qa-warn">⚠ 构图碰撞：与 {sceneMates.slice(0, 4).join("、")} 场景组合相同</p>
             )}
