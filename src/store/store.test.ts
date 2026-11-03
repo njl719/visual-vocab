@@ -29,3 +29,41 @@ test("rejects other versions and unknown settings", () => {
   assert.equal(s.theme, "dark");
   assert.equal(s.retention, 0.9);
 });
+
+test("sanitizes persisted intro self-ratings while keeping legacy sessions compatible", () => {
+  const p = sanitizeProgress({
+    version: 2,
+    session: {
+      id: "s1",
+      started: 1,
+      steps: [{ id: "a", kind: "intro" }],
+      index: 0,
+      graded: {},
+      newIds: ["a"],
+      reviewIds: [],
+      selfRated: { a: "known", b: "forgot", c: "unknown", d: 1 },
+    },
+  }, "x");
+  assert.deepEqual(p.session?.selfRated, { a: "known", b: "forgot" });
+
+  const legacy = sanitizeProgress({
+    version: 2,
+    session: { id: "s2", started: 1, steps: [], index: 0, graded: {}, newIds: [], reviewIds: [] },
+  }, "x");
+  assert.equal(legacy.session?.selfRated, undefined);
+
+  const invalidOnly = sanitizeProgress({
+    version: 2,
+    session: {
+      id: "s3",
+      started: 1,
+      steps: [],
+      index: 0,
+      graded: {},
+      newIds: [],
+      reviewIds: [],
+      selfRated: { c: "unknown", d: 1 },
+    },
+  }, "x");
+  assert.equal(invalidOnly.session?.selfRated, undefined);
+});

@@ -1,28 +1,22 @@
-import { ArrowUpRight, Database, Github, Heart } from "lucide-react";
+import { ArrowUpRight, Github, Heart } from "lucide-react";
 import { useAtlas } from "../atlas/context";
 import { REPO_URL } from "../config";
-
-const BASE = import.meta.env.BASE_URL;
 
 export function About() {
   const atlas = useAtlas();
   return (
     <div className="page about">
       <header className="about-hero">
-        <img src={`${BASE}brand/og.webp`} alt="" />
         <div>
           <p className="eyebrow">关于词光</p>
-          <h1 className="display">一词一画，点亮雅思。</h1>
+          <h1 className="display">一词一画，牢记考研词汇。</h1>
           <p className="lede">
-            词光把雅思阅读 8000 词整理成 {atlas.count.toLocaleString()} 个词条。每个词一幅原创插画，一句日常例句，一句雅思例句，配英美发音、常用搭配和易混提示。学会一个，就在你的星图上点亮一颗星。
+            词光 Visual Vocab 以 2027 版考研英语《红宝书》为目标词库，当前已整理 {atlas.count.toLocaleString()} 个词条。每个词一幅记忆图、精简释义和例句，配发音与易混提示，用 FSRS 间隔复习安排巩固。学会一个，就在你的星图上点亮一颗星。
           </p>
-          <p className="lede">它免费、开源、无需注册。代码用 MIT，词库用 CC BY 4.0，谁都可以拿去用。</p>
+          <p className="lede">它免费、本地运行、无需注册。代码以 MIT 开源；红宝书词条与学习记录仅保存在你的设备上，不对外分发。</p>
           <div className="about-actions">
             <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noreferrer">
               <Github size={18} /> 在 GitHub 上查看
-            </a>
-            <a className="btn btn-ghost" href={`${REPO_URL}/tree/main/data`} target="_blank" rel="noreferrer">
-              <Database size={18} /> 下载词库 JSON / CSV
             </a>
           </div>
         </div>
@@ -90,15 +84,15 @@ export function About() {
         <section className="panel">
           <h3 className="eyebrow">内容从哪里来</h3>
           <p className="muted">
-            释义、例句、搭配和提示由大语言模型按统一的词典规范重新撰写；插画由图像模型按统一画风逐词绘制；发音和朗读由 ElevenLabs 合成（英音 Alice，美音 Sarah）。所有内容都经过结构和一致性的自动校验，但没有逐条人工审校。看到错的地方，欢迎在 GitHub 提 Issue，或者直接改数据提 PR。
+            词表与例句溯源自 2027 版考研英语《红宝书》的社区 Anki 导出包（哈希校验后私有保存，见 <code>docs/WORDLIST_AUDIT.md</code>）；精简释义为本项目重写；视觉记忆图为原创的第一轮记忆图标，后续升级为完整场景插画。所有词条经过结构与来源的自动校验，但没有逐条对照纸质书审校。
           </p>
-          <p className="muted">词光不是官方雅思词表，也不承诺提分。它只想把背单词这件事，做得好看一点、扎实一点。</p>
+          <p className="muted">词光不是官方考研词表，也不承诺提分。它只想把背单词这件事，做得好看一点、扎实一点。</p>
         </section>
 
         <section className="panel">
           <h3 className="eyebrow">给开发者</h3>
           <p className="muted">
-            <code>data/word-atlas.json</code> 和 <code>.csv</code> 是完整词库；<code>public/atlas</code> 里是网页用的分块数据、插画和音频。拿去做 Anki 牌组、背词小程序、浏览器插件，或者 AI 应用的评测集，署名即可。
+            仓库里是应用代码、红宝书词库 Schema 与校验器（<code>data/redbook-2027/</code>、<code>scripts/</code>、<code>tests/</code>）；红宝书原始资料与生成的私有数据保存在被 Git 忽略的 <code>.local/</code>，不对外分发。基于本项目代码做自己的词库应用时，请遵守上游 MIT 许可与内容授权边界。
           </p>
           <a className="link" href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer">
             阅读文档 <ArrowUpRight size={14} />

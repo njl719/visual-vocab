@@ -166,13 +166,13 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
           <Toggle label="开屏动画（每天一次）" on={settings.splash} set={(v) => set({ splash: v })} />
           <Toggle label="复习时加入拼写题" on={settings.spell} set={(v) => set({ spell: v })} />
           {privateAvailable && (
-            <Field label="词库" hint="私人词库只在本机开发服务器中可用，不会被打包发布。">
+            <Field label="词库" hint="红宝书样板与学习记录仅保存在本机，不会被打包发布。">
               <div className="segmented">
                 <button className={settings.dataset === "open" ? "is-on" : ""} onClick={() => set({ dataset: "open" })}>
                   开放图鉴
                 </button>
                 <button className={settings.dataset === "private" ? "is-on" : ""} onClick={() => set({ dataset: "private" })}>
-                  私人 8000
+                  红宝书 100 词样板
                 </button>
               </div>
             </Field>

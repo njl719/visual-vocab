@@ -7,9 +7,9 @@ import { burst } from "../lib/burst";
 import { cue } from "../lib/sound";
 import { go } from "../lib/router";
 import { gap, normalize } from "../lib/text";
-import { answer, advance, buildSession, gradeFor, sessionStats } from "../store/session";
+import { answer, advance, buildSession, gradeFor, rateIntro, sessionStats } from "../store/session";
 import { Rating } from "../store/srs";
-import { store, useStore, type ActiveSession, type QuizKind, type Step } from "../store/store";
+import { store, useStore, withImageFeedback, type ActiveSession, type ImageFeedback, type IntroRating, type QuizKind, type Step } from "../store/store";
 import { EntryView, Highlight } from "../ui/EntryView";
 import { Illustration } from "../ui/Illustration";
 import { Galaxy } from "../galaxy/Galaxy";
@@ -96,12 +96,15 @@ function Intro({ step }: { step: Step }) {
   useEffect(() => {
     if (entry && settings.autoplay) void play(atlas.audio(entry, settings.accent), entry.w, settings.accent);
   }, [entry, atlas, settings.autoplay, settings.accent]);
-  const next = useCallback(() => {
+  const choose = useCallback((rating: IntroRating) => {
     stopAudio();
     if (store.get().settings.sfx) void cue("flip");
+    rateIntro(step.id, rating);
     advance(elapsed());
-  }, [elapsed]);
-  useKeys({ Enter: next, " ": next });
+  }, [elapsed, step.id]);
+  const known = useCallback(() => choose("known"), [choose]);
+  const forgot = useCallback(() => choose("forgot"), [choose]);
+  useKeys({ Enter: known, " ": known, "1": known, "2": forgot });
   if (!entry) return <span className="spinner" />;
   return (
     <div className="intro">
@@ -110,11 +113,16 @@ function Intro({ step }: { step: Step }) {
       </p>
       <EntryView entry={entry} mode="intro" />
       <footer className="learn-actions">
-        <button className="btn btn-primary btn-xl" onClick={next} autoFocus>
-          认识了 <ArrowRight size={20} />
-        </button>
+        <div className="intro-rating-actions">
+          <button className="btn btn-sage btn-xl" onClick={known} autoFocus>
+            <Check size={19} /> 认识
+          </button>
+          <button className="btn btn-terra btn-xl" onClick={forgot}>
+            <X size={19} /> 记错了
+          </button>
+        </div>
         <span className="hint-keys">
-          <kbd>Enter</kbd> 继续
+          <kbd>1</kbd> 认识 <kbd>2</kbd> 记错了
         </span>
       </footer>
     </div>
@@ -126,6 +134,7 @@ const KIND_LABEL: Record<QuizKind, string> = {
   picture: "看图，补全这句话",
   listen: "听，是哪个词？",
   spell: "拼出这个词",
+  recall: "看图，写出这个词",
 };
 
 function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: ActiveSession }) {
@@ -143,7 +152,7 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
       if (pending) return;
       const ms = elapsed() * 1000;
       if (correct) {
-        const el = document.querySelector<HTMLElement>(step.kind === "spell" ? ".slots" : `[data-option="${value}"]`);
+        const el = document.querySelector<HTMLElement>(step.kind === "spell" || step.kind === "recall" ? ".slots" : `[data-option="${value}"]`);
         const r = el?.getBoundingClientRect();
         if (r) burst(r.left + r.width / 2, r.top + r.height / 2);
       }
@@ -167,7 +176,7 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
   if (pending) {
     keys.Enter = next;
     keys[" "] = next;
-  } else if (step.kind !== "spell") {
+  } else if (step.kind !== "spell" && step.kind !== "recall") {
     options.forEach((o, i) => (keys[String(i + 1)] = () => submit(o.id, o.id === ref.id)));
   }
   useKeys(keys);
@@ -221,9 +230,10 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
           </div>
         )}
         {step.kind === "spell" && <SpellPrompt entry={entry} refw={ref} hints={hints} />}
+        {step.kind === "recall" && <RecallPrompt entry={entry} refw={ref} />}
       </section>
 
-      {step.kind === "spell" ? (
+      {step.kind === "spell" || step.kind === "recall" ? (
         <SpellInput entry={entry} pending={pending} hints={hints} onHint={() => setHints((h) => Math.min(entry.w.length - 1, h + 1))} onSubmit={(v) => submit(v, normalize(v) === normalize(entry.w))} />
       ) : (
         <ul className={`options ${step.kind === "meaning" ? "options-zh" : "options-en"}`}>
@@ -245,7 +255,17 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
         </ul>
       )}
 
-      {pending && <Feedback entry={entry} refw={ref} correct={pending.correct} onNext={next} />}
+      {pending && <Feedback entry={entry} refw={ref} correct={pending.correct} onNext={next} showImageFeedback={step.kind === "picture" || step.kind === "recall"} />}
+    </div>
+  );
+}
+
+/** 看图回忆：只给图，不给词头、释义和例句，要求默写英文词。 */
+function RecallPrompt({ entry, refw }: { entry: Entry; refw: WordRef }) {
+  const atlas = useAtlas();
+  return (
+    <div className="prompt-spell prompt-recall">
+      <Illustration src={atlas.img(entry)} word={entry.w} topic={refw.topic} eager className="spell-art" />
     </div>
   );
 }
@@ -332,9 +352,11 @@ function SpellInput({ entry, pending, hints, onHint, onSubmit }: { entry: Entry;
   );
 }
 
-function Feedback({ entry, refw, correct, onNext }: { entry: Entry; refw: WordRef; correct: boolean; onNext: () => void }) {
+function Feedback({ entry, refw, correct, onNext, showImageFeedback = false }: { entry: Entry; refw: WordRef; correct: boolean; onNext: () => void; showImageFeedback?: boolean }) {
   const atlas = useAtlas();
   const btn = useRef<HTMLButtonElement>(null);
+  const imageRating = useStore((s) => s.progress.imageFeedback[entry.id]);
+  const rateImage = (rating: ImageFeedback) => store.progress((p) => withImageFeedback(p, entry.id, rating));
   useEffect(() => btn.current?.focus({ preventScroll: true }), []);
   return (
     <div className={`feedback ${correct ? "is-right" : "is-wrong"}`} role="status">
@@ -358,6 +380,23 @@ function Feedback({ entry, refw, correct, onNext }: { entry: Entry; refw: WordRe
             </p>
           )}
         </div>
+        {showImageFeedback && (
+          <div className="image-feedback" aria-label="图片质量反馈">
+            <span>这张图好记吗？</span>
+            <div className="image-feedback-options">
+              {([
+                ["clear", "清楚易记"],
+                ["unclear", "不够直观"],
+                ["misleading", "容易误解"],
+              ] as const).map(([value, label]) => (
+                <button key={value} type="button" className={imageRating === value ? "is-selected" : ""} aria-pressed={imageRating === value} onClick={() => rateImage(value)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <small>仅用于改进图片，不影响答题评分</small>
+          </div>
+        )}
         <button ref={btn} className={`btn btn-xl ${correct ? "btn-sage" : "btn-terra"}`} onClick={onNext}>
           继续 <ArrowRight size={20} />
         </button>
@@ -374,6 +413,9 @@ function Summary({ session }: { session: ActiveSession }) {
   const stats = sessionStats(session);
   const words = [...new Set(session.steps.map((s) => s.id))].map((id) => atlas.byId.get(id)!).filter(Boolean);
   const wrong = words.filter((w) => session.graded[w.id] === Rating.Again);
+  const selfRatings = Object.values(session.selfRated ?? {});
+  const knownCount = selfRatings.filter((rating) => rating === "known").length;
+  const forgotCount = selfRatings.filter((rating) => rating === "forgot").length;
   const minutes = Math.max(1, Math.round(((session.finished ?? Date.now()) - session.started) / 60000));
   const done = () => {
     store.progress((p) => ({ ...p, session: null }));
@@ -415,6 +457,13 @@ function Summary({ session }: { session: ActiveSession }) {
             </div>
           </dl>
         </div>
+        {selfRatings.length > 0 && (
+          <div className="summary-self-ratings" aria-label="初见自评统计">
+            <span><b>{knownCount}</b> 认识</span>
+            <span><b>{forgotCount}</b> 记错了</span>
+            <small>初见自评，不计入测验正确率</small>
+          </div>
+        )}
         <ul className="summary-words">
           {words.map((w) => (
             <li key={w.id} className={session.graded[w.id] === Rating.Again ? "is-wrong" : ""}>

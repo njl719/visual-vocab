@@ -50,17 +50,38 @@ export default function App() {
   useTheme();
 
   useEffect(() => {
-    loadOpenAtlas().then(
-      (a) => {
-        setOpen(a);
-        if (import.meta.env.DEV) loadPrivateAtlas(a).then(setPriv, () => null);
-      },
-      (e: Error) => setError(e.message),
-    );
+    let alive = true;
+    void (async () => {
+      // 开放图鉴是可选数据源：缺失时仍然用红宝书私有词库启动。
+      let openAtlas: Atlas | null = null;
+      try {
+        openAtlas = await loadOpenAtlas();
+      } catch {
+        openAtlas = null;
+      }
+      if (!alive) return;
+      setOpen(openAtlas);
+      let privAtlas: Atlas | null = null;
+      try {
+        privAtlas = await loadPrivateAtlas(openAtlas);
+      } catch {
+        privAtlas = null;
+      }
+      if (!alive) return;
+      setPriv(privAtlas);
+      // 私有词库可用但开放图鉴缺失时，把数据集设置纠正到私有词库，保持界面与实际一致。
+      if (!openAtlas && privAtlas && store.get().settings.dataset === "open") {
+        store.settings({ dataset: "private" });
+      }
+      if (!openAtlas && !privAtlas) setError("没有可用的词库：请确认词库数据已放置到对应位置后重新加载。");
+    })();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   useEffect(() => {
-    const next = dataset === "private" && priv ? priv : open;
+    const next = (dataset === "private" && priv) || open || priv;
     if (next && next !== atlas) {
       store.useDataset(next.id);
       setAtlas(next);
@@ -125,7 +146,7 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
     <div className={`app ${focus ? "is-focus" : ""}`}>
       {!focus && (
         <header className="topbar">
-          <a className="topbar-logo" href="#/" aria-label="词光 Word Atlas 首页">
+          <a className="topbar-logo" href="#/" aria-label="词光 Visual Vocab 首页">
             <Logo />
           </a>
           <nav className="topnav" aria-label="主导航">
@@ -165,7 +186,7 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
         <footer className="footer">
           <Logo compact />
           <p>
-            一词一画，点亮雅思 · 免费开源 ·{" "}
+            一词一画，牢记考研词汇 · 免费开源 ·{" "}
             <a href={REPO_URL} target="_blank" rel="noreferrer">
               GitHub
             </a>{" "}

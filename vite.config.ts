@@ -52,12 +52,27 @@ function localMedia(
       ".jpg": "image/jpeg",
       ".jpeg": "image/jpeg",
       ".webp": "image/webp",
+      ".svg": "image/svg+xml",
       ".wav": "audio/wav",
       ".mp3": "audio/mpeg",
       ".m4a": "audio/mp4",
     };
-    res.setHeader("Content-Type", types[ext] || "application/octet-stream");
-    res.setHeader("Cache-Control", "private, max-age=3600");
+    let mime = types[ext];
+    if (!mime) {
+      // APKG 媒体以纯数字名存储、无扩展名；按魔数识别 MP3（ID3 或 MPEG 帧头）。
+      const head = Buffer.alloc(4);
+      const fd = fs.openSync(file, "r");
+      try {
+        fs.readSync(fd, head, 0, 4, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (head.subarray(0, 3).toString("latin1") === "ID3" || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0)) {
+        mime = "audio/mpeg";
+      }
+    }
+    res.setHeader("Content-Type", mime || "application/octet-stream");
+    res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Accept-Ranges", "bytes");
     const size = fs.statSync(file).size;
     const range = req.headers.range;
@@ -99,7 +114,7 @@ export default defineConfig({
       },
     },
   ],
-  server: { port: 5188, strictPort: true },
+  server: { port: 5188, strictPort: true, watch: { ignored: ["**/.local/**"] } },
   preview: { port: 5188, strictPort: true },
   build: { chunkSizeWarningLimit: 600 },
 });

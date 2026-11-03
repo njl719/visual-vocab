@@ -2,7 +2,7 @@ import type { Atlas, WordRef } from "../atlas/types";
 import { MEDIA } from "../atlas/types";
 import { hashSeed, normalize, shuffle } from "../lib/text";
 import { isMastered, review, Rating, type Grade } from "./srs";
-import { bumpDay, dayKey, store, type ActiveSession, type Progress, type QuizKind, type Settings, type Step } from "./store";
+import { bumpDay, dayKey, store, type ActiveSession, type IntroRating, type Progress, type QuizKind, type Settings, type Step } from "./store";
 
 export function dueIds(p: Progress, now = Date.now()) {
   return Object.entries(p.cards)
@@ -42,11 +42,18 @@ function quizKind(ref: WordRef, p: Progress, s: Settings, salt: number): QuizKin
   const hasImg = !!(ref.media & MEDIA.img);
   const roll = hashSeed(ref.id + salt) % 100;
   if (!c || c.s < 2) {
-    if (hasImg && roll < 45) return "picture";
+    // 新词：先看图认词，再脱离词头只凭图回忆拼写。
+    if (hasImg && roll < 30) return "picture";
+    if (hasImg && roll < 55) return "recall";
     return roll < 80 ? "meaning" : "listen";
   }
-  if (s.spell && (c.s >= 4 || roll < 35)) return roll < 75 ? "spell" : hasImg ? "picture" : "listen";
-  return roll < 50 ? "listen" : hasImg ? "picture" : "meaning";
+  if (s.spell && (c.s >= 4 || roll < 35)) {
+    if (roll < 50) return "spell";
+    if (hasImg && roll < 80) return "recall";
+    return hasImg ? "picture" : "listen";
+  }
+  if (hasImg && roll < 30) return "recall";
+  return roll < 65 ? "listen" : hasImg ? "picture" : "meaning";
 }
 
 /** Distractors that look plausible: same level, similar spelling or length, different meaning. */
@@ -92,7 +99,7 @@ export function buildSession(atlas: Atlas, p: Progress, s: Settings, opts?: { id
   const quiz = (id: string, salt: number): Step => {
     const ref = atlas.byId.get(id)!;
     const kind = quizKind(ref, p, s, seed + salt);
-    return { id, kind, options: kind === "spell" ? undefined : distractors(atlas, ref, kind, seed + salt) };
+    return { id, kind, options: kind === "spell" || kind === "recall" ? undefined : distractors(atlas, ref, kind, seed + salt) };
   };
   // Reviews first while attention is fresh, then new words in small groups:
   // meet five, then recall those five in a different order.
@@ -105,13 +112,52 @@ export function buildSession(atlas: Atlas, p: Progress, s: Settings, opts?: { id
   return { id: `s${seed}`, started: seed, steps, index: 0, graded: {}, newIds, reviewIds };
 }
 
+/** Store a learner's first-exposure self-assessment without treating it as an FSRS review. */
+export function setIntroRating(session: ActiveSession, id: string, rating: IntroRating): ActiveSession {
+  return { ...session, selfRated: { ...(session.selfRated ?? {}), [id]: rating } };
+}
+
+export function rateIntro(id: string, rating: IntroRating) {
+  store.progress((p) => {
+    const session = p.session;
+    const current = session?.steps[session.index];
+    if (!session || current?.kind !== "intro" || current.id !== id) return p;
+    return { ...p, session: setIntroRating(session, id, rating) };
+  });
+}
+
+/** When an intro group ends, put self-reported forgotten words first in that group's quiz block. */
+export function prioritizeForgottenQuizBlock(session: ActiveSession, currentIndex: number): ActiveSession {
+  const current = session.steps[currentIndex];
+  const start = currentIndex + 1;
+  if (current?.kind !== "intro" || !session.steps[start] || session.steps[start].kind === "intro") return session;
+
+  let end = start;
+  while (end < session.steps.length && session.steps[end].kind !== "intro") end++;
+  const ordered = session.steps
+    .slice(start, end)
+    .map((step, order) => ({ step, order }))
+    .sort((a, b) => {
+      const aForgot = session.selfRated?.[a.step.id] === "forgot" ? 1 : 0;
+      const bForgot = session.selfRated?.[b.step.id] === "forgot" ? 1 : 0;
+      return bForgot - aForgot || a.order - b.order;
+    })
+    .map(({ step }) => step);
+
+  return {
+    ...session,
+    steps: [...session.steps.slice(0, start), ...ordered, ...session.steps.slice(end)],
+  };
+}
+
 export function gradeFor(kind: QuizKind, correct: boolean, ms: number, hinted: boolean): Grade {
   if (!correct) return Rating.Again;
   if (hinted) return Rating.Hard;
-  const slow = kind === "spell" ? 20000 : 9000;
-  const fast = kind === "spell" ? 6000 : 2500;
+  const typed = kind === "spell" || kind === "recall";
+  const slow = typed ? 20000 : 9000;
+  const fast = typed ? 6000 : 2500;
   if (ms > slow) return Rating.Hard;
-  if (ms < fast && kind === "spell") return Rating.Easy;
+  if (ms < fast && typed) return Rating.Easy;
   return Rating.Good;
 }
 
@@ -138,7 +184,8 @@ export function answer(atlas: Atlas, step: Step & { kind: QuizKind }, correct: b
       const retries = steps.filter((x) => x.id === step.id && "retry" in x && x.retry).length;
       if (retries < 2) {
         const ref = atlas.byId.get(step.id)!;
-        const kind: QuizKind = step.kind === "meaning" ? (ref.media & MEDIA.img ? "picture" : "listen") : "meaning";
+        const kind: QuizKind =
+          step.kind === "meaning" || step.kind === "recall" ? (ref.media & MEDIA.img ? "picture" : "listen") : "meaning";
         const at = Math.min(steps.length, sess.index + 4);
         steps.splice(at, 0, { id: step.id, kind, retry: true, options: distractors(atlas, ref, kind, Date.now()) });
         next = { ...next, session: { ...next.session!, steps } };
@@ -153,10 +200,11 @@ export function advance(seconds: number) {
   store.progress((p) => {
     const s = p.session;
     if (!s) return p;
-    const index = s.index + 1;
-    const finished = index >= s.steps.length ? Date.now() : undefined;
+    const ordered = prioritizeForgottenQuizBlock(s, s.index);
+    const index = ordered.index + 1;
+    const finished = index >= ordered.steps.length ? Date.now() : undefined;
     const next = bumpDay(p, { t: Math.max(0, Math.min(90, Math.round(seconds))) });
-    return { ...next, session: { ...s, index, pending: undefined, finished } };
+    return { ...next, session: { ...ordered, index, pending: undefined, finished } };
   });
 }
 

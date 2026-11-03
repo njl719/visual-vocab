@@ -4,10 +4,10 @@ import { useAtlas } from "../atlas/context";
 import { store } from "../store/store";
 
 const LEVELS = [
-  ["A2", "基础", "日常词还不太稳"],
-  ["B1", "进阶", "目标 5.5 – 6 分"],
-  ["B2", "中高", "目标 6.5 – 7 分"],
-  ["C1", "高级", "冲刺 7.5 分以上"],
+  ["A2", "基础", "从具体、熟悉的词开始"],
+  ["B1", "进阶", "建立稳定的词义联想"],
+  ["B2", "中高", "加强多义词与辨析"],
+  ["C1", "高级", "挑战抽象词与复杂用法"],
 ];
 
 export function Onboarding() {

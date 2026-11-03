@@ -2,8 +2,11 @@ import { useSyncExternalStore } from "react";
 import type { Accent } from "../atlas/types";
 import type { CardState, Grade } from "./srs";
 
-export type QuizKind = "meaning" | "picture" | "listen" | "spell";
+export type QuizKind = "meaning" | "picture" | "listen" | "spell" | "recall";
 export type Step = { id: string; kind: "intro" } | { id: string; kind: QuizKind; retry?: boolean; options?: string[] };
+
+export type IntroRating = "known" | "forgot";
+export type ImageFeedback = "clear" | "unclear" | "misleading";
 
 export interface ActiveSession {
   id: string;
@@ -12,6 +15,8 @@ export interface ActiveSession {
   index: number;
   /** First-attempt grade per word; retries never change it. */
   graded: Record<string, Grade>;
+  /** Learner self-assessment during first exposure; intentionally separate from FSRS grades. */
+  selfRated?: Record<string, IntroRating>;
   newIds: string[];
   reviewIds: string[];
   /** Answer shown but not yet continued; survives reload without double counting. */
@@ -42,6 +47,8 @@ export interface Progress {
   days: Record<string, DayStat>;
   typing: TypingRound[];
   session: ActiveSession | null;
+  /** Per-word subjective image-quality feedback; independent of learning grades. */
+  imageFeedback: Record<string, ImageFeedback>;
   /** Rolling list of recent mistakes, newest first. */
   mistakes: string[];
 }
@@ -86,6 +93,7 @@ export const emptyProgress = (datasetId: string): Progress => ({
   days: {},
   typing: [],
   session: null,
+  imageFeedback: {},
   mistakes: [],
 });
 
@@ -140,6 +148,11 @@ export function sanitizeProgress(v: unknown, datasetId: string): Progress {
   if (isObj(v.cards)) for (const [k, c] of Object.entries(v.cards)) if (validCard(c)) out.cards[k] = c;
   if (Array.isArray(v.bookmarks)) out.bookmarks = v.bookmarks.filter((x): x is string => typeof x === "string").slice(0, 20000);
   if (Array.isArray(v.mistakes)) out.mistakes = v.mistakes.filter((x): x is string => typeof x === "string").slice(0, 300);
+  if (isObj(v.imageFeedback)) {
+    for (const [id, rating] of Object.entries(v.imageFeedback)) {
+      if (rating === "clear" || rating === "unclear" || rating === "misleading") out.imageFeedback[id] = rating;
+    }
+  }
   if (isObj(v.days))
     for (const [k, d] of Object.entries(v.days))
       if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isObj(d) && num(d.n, 0) && num(d.r, 0) && num(d.c, 0) && num(d.t, 0))
@@ -152,9 +165,26 @@ export function sanitizeProgress(v: unknown, datasetId: string): Progress {
       )
       .slice(-500);
   const s = v.session;
-  if (isObj(s) && typeof s.id === "string" && Array.isArray(s.steps) && num(s.index, 0) && isObj(s.graded))
-    out.session = s as unknown as ActiveSession;
+  if (isObj(s) && typeof s.id === "string" && Array.isArray(s.steps) && num(s.index, 0) && isObj(s.graded)) {
+    const selfRated: Record<string, IntroRating> = {};
+    if (isObj(s.selfRated)) {
+      for (const [id, rating] of Object.entries(s.selfRated)) {
+        if (rating === "known" || rating === "forgot") selfRated[id] = rating;
+      }
+    }
+    const safeSession = { ...s };
+    delete safeSession.selfRated;
+    out.session = {
+      ...safeSession,
+      ...(Object.keys(selfRated).length ? { selfRated } : {}),
+    } as unknown as ActiveSession;
+  }
   return out;
+}
+
+export function withImageFeedback(progress: Progress, id: string, rating: ImageFeedback): Progress {
+  if (!id || !["clear", "unclear", "misleading"].includes(rating)) return progress;
+  return { ...progress, imageFeedback: { ...progress.imageFeedback, [id]: rating } };
 }
 
 export function sanitizeSettings(v: unknown): Settings {
