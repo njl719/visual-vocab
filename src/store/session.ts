@@ -1,5 +1,6 @@
 import type { Atlas, WordRef } from "../atlas/types";
 import { MEDIA } from "../atlas/types";
+import { confusablePartner } from "../lib/confusables";
 import { hashSeed, normalize, shuffle } from "../lib/text";
 import { isMastered, review, Rating, type Grade } from "./srs";
 import { bumpDay, dayKey, store, type ActiveSession, type IntroRating, type Progress, type QuizKind, type Settings, type Step } from "./store";
@@ -56,7 +57,8 @@ function quizKind(ref: WordRef, p: Progress, s: Settings, salt: number): QuizKin
   return roll < 65 ? "listen" : hasImg ? "picture" : "meaning";
 }
 
-/** Distractors that look plausible: same level, similar spelling or length, different meaning. */
+/** Distractors that look plausible: same level, similar spelling or length, different meaning.
+ *  选义/看图题保留一个干扰项槽位给易混词对里的配对词，形成可解释的强干扰。 */
 export function distractors(atlas: Atlas, ref: WordRef, kind: QuizKind, seed: number) {
   const target = normalize(ref.word);
   const zhCore = ref.zh.replace(/^[a-z.]+\s*/, "").split(/[；;，,]/)[0];
@@ -80,12 +82,19 @@ export function distractors(atlas: Atlas, ref: WordRef, kind: QuizKind, seed: nu
   scored.sort((a, b) => b[0] - a[0]);
   const seen = new Set<string>();
   const picks: string[] = [];
-  for (const [, w] of scored) {
+  const push = (w: WordRef) => {
     const key = kind === "meaning" ? w.zh : normalize(w.word);
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return false;
     seen.add(key);
     picks.push(w.id);
+    return true;
+  };
+  const partnerWord = kind === "meaning" || kind === "picture" ? confusablePartner(ref.word) : null;
+  const partner = partnerWord ? pool.find((w) => normalize(w.word) === partnerWord) : undefined;
+  if (partner) push(partner);
+  for (const [, w] of scored) {
     if (picks.length === 3) break;
+    push(w);
   }
   return shuffle([ref.id, ...picks], seed);
 }

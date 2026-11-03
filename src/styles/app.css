@@ -1110,6 +1110,15 @@ code {
   font-weight: 600;
   padding: 0 1px;
 }
+/* 易混词提示：答错选了配对词时在反馈里点明辨析。 */
+.feedback-confuse {
+  margin: 7px 0 0;
+  font-size: 14px;
+  color: var(--accent, #D9A03A);
+}
+.feedback-confuse b {
+  margin-right: 6px;
+}
 .ex-speak {
   vertical-align: -6px;
   margin-left: 8px;

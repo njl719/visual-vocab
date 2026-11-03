@@ -7,6 +7,7 @@ import { burst } from "../lib/burst";
 import { cue } from "../lib/sound";
 import { go } from "../lib/router";
 import { gap, normalize } from "../lib/text";
+import { confusablePartner } from "../lib/confusables";
 import { answer, advance, buildSession, gradeFor, rateIntro, sessionStats } from "../store/session";
 import { Rating } from "../store/srs";
 import { store, useStore, withImageFeedback, type ActiveSession, type ImageFeedback, type IntroRating, type QuizKind, type Step } from "../store/store";
@@ -183,6 +184,9 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
 
   if (!entry) return <span className="spinner" />;
   const sentence = entry.ex[0] ? gap(entry.ex[0].en, entry.w) : null;
+  // 易混词对的配对词（如有）：答错选了它时在反馈里点明，帮助形成辨析。
+  const partnerWord = confusablePartner(entry.w);
+  const partner = partnerWord ? atlas.words.find((w) => normalize(w.word) === partnerWord) : undefined;
 
   return (
     <div className={`quiz quiz-${step.kind} ${pending ? (pending.correct ? "is-right" : "is-wrong") : ""}`}>
@@ -255,7 +259,18 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
         </ul>
       )}
 
-      {pending && <Feedback entry={entry} refw={ref} correct={pending.correct} onNext={next} showImageFeedback={step.kind === "picture" || step.kind === "recall"} />}
+      {pending && (
+        <Feedback
+          entry={entry}
+          refw={ref}
+          correct={pending.correct}
+          onNext={next}
+          showImageFeedback={step.kind === "picture" || step.kind === "recall"}
+          confusedWith={
+            !pending.correct && partner && pending.value === partner.id ? partner : undefined
+          }
+        />
+      )}
     </div>
   );
 }
@@ -352,7 +367,7 @@ function SpellInput({ entry, pending, hints, onHint, onSubmit }: { entry: Entry;
   );
 }
 
-function Feedback({ entry, refw, correct, onNext, showImageFeedback = false }: { entry: Entry; refw: WordRef; correct: boolean; onNext: () => void; showImageFeedback?: boolean }) {
+function Feedback({ entry, refw, correct, onNext, showImageFeedback = false, confusedWith }: { entry: Entry; refw: WordRef; correct: boolean; onNext: () => void; showImageFeedback?: boolean; confusedWith?: WordRef }) {
   const atlas = useAtlas();
   const btn = useRef<HTMLButtonElement>(null);
   const imageRating = useStore((s) => s.progress.imageFeedback[entry.id]);
@@ -374,6 +389,12 @@ function Feedback({ entry, refw, correct, onNext, showImageFeedback = false }: {
               .map((s) => `${s.pos} ${s.zh}`)
               .join("　")}
           </p>
+          {confusedWith && (
+            <p className="feedback-confuse">
+              易混词：<b lang="en">{confusedWith.word}</b>
+              {confusedWith.zh}
+            </p>
+          )}
           {entry.ex[0] && (
             <p className="feedback-ex" lang="en">
               <Highlight text={entry.ex[0].en} word={entry.w} />
