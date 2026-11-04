@@ -123,7 +123,7 @@ def render_batch(batch_name: str, overwrite: bool = False) -> dict:
         if digest in digests:
             raise ValueError(f"{word}: duplicate image design in this batch")
         digests.add(digest)
-        filename = f"{row['book_order']:04d}-{word}.svg"
+        filename = f"{row['book_order']:04d}-{word.replace('/', '-')}.svg"
         image_path = out / filename
         if image_path.exists() and image_path.read_bytes() != data and not overwrite:
             raise FileExistsError(f"{image_path} already exists with different content; pass --overwrite explicitly")
