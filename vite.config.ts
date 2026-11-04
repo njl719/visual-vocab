@@ -39,7 +39,7 @@ function localMedia(
     return;
   }
   // --- 视觉扩充批次 QA 审核通道（仅开发/预览服务器，私有数据不出 .local）---
-  const qaBatch = route.match(/^\/local\/qa-expansion\/batch\/(b\d{3}-\d{4}-\d{4})\/([\w-]+\.svg)$/);
+  const qaBatch = route.match(/^\/local\/qa-expansion\/batch\/(b\d{3}-\d{4}-\d{4})\/([\w.-]+\.(?:svg|png|jpg|jpeg|webp))$/);
   if (req.method === "GET" && qaBatch) {
     const file = path.join(root, "visual-expansion/batches", qaBatch[1], "images", qaBatch[2]);
     if (!fs.existsSync(file)) {
@@ -47,7 +47,8 @@ function localMedia(
       res.end();
       return;
     }
-    res.setHeader("Content-Type", "image/svg+xml");
+    const ext = path.extname(file).toLowerCase();
+    res.setHeader("Content-Type", ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/svg+xml");
     res.setHeader("Cache-Control", "private, no-store");
     fs.createReadStream(file).pipe(res);
     return;
@@ -73,10 +74,23 @@ function localMedia(
         const manifestPath = path.join(batchesDir, dir, "scene-manifest.json");
         if (!fs.existsSync(manifestPath)) continue;
         const data = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-        const items = (data.items || []).map((it: { image?: string; id?: string }) => ({
+        // design_source 来自 scene-design.json（无词条级标记时，整批按其 source 归类）
+        let designSource: Record<string, string> = {};
+        const designPath = path.join(batchesDir, dir, "scene-design.json");
+        if (fs.existsSync(designPath)) {
+          const design = JSON.parse(fs.readFileSync(designPath, "utf8"));
+          // Never infer per-word approval from a non-empty batch source label.
+          // Learning admission remains controlled exclusively by default_learning_enabled.
+          const batchDefault = "";
+          for (const [w, sc] of Object.entries(design.scenes || {})) {
+            designSource[w] = (sc as { design_source?: string }).design_source || batchDefault;
+          }
+        }
+        const items = (data.items || []).map((it: { image?: string; id?: string; headword?: string }) => ({
           ...it,
           image: it.image ? `/local/qa-expansion/batch/${dir}/${path.basename(it.image)}` : null,
           triage: (it.id && triage[it.id]) || [],
+          design_source: (it.headword && designSource[it.headword.toLowerCase()]) || "",
           uk: it.id && audioMap[it.id]?.uk ? `/local/audio/${it.id}/uk` : null,
           us: it.id && audioMap[it.id]?.us ? `/local/audio/${it.id}/us` : null,
         }));
@@ -204,9 +218,15 @@ function localMedia(
     res.end();
   }
 }
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  resolve: {
+    alias: command === "serve" || process.env.VITE_USE_APPDEPLOY_MOCK === "true"
+      ? [{ find: "@appdeploy/client", replacement: path.resolve("src/lib/appdeploy-client.mock.ts") }]
+      : [],
+  },
   // Deploy under a sub-path with ATLAS_BASE=/words/ npm run build
   base: process.env.ATLAS_BASE || "/",
+  publicDir: process.env.VITE_PUBLIC_DIR || "public",
   plugins: [
     react(),
     {
@@ -221,5 +241,5 @@ export default defineConfig({
   ],
   server: { port: 5188, strictPort: true, watch: { ignored: ["**/.local/**"] } },
   preview: { port: 5188, strictPort: true },
-  build: { chunkSizeWarningLimit: 600 },
-});
+  build: { outDir: process.env.APPDEPLOY_VITE_OUT_DIR || "dist", chunkSizeWarningLimit: 600 },
+}));
