@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import re
@@ -119,6 +120,86 @@ DOMAINS: list[dict] = [
      "main": "prop:bed", "pool": ["prop:calendar", "instrument:clock", "person:sit"], "bg": "home"},
     {"kw": "厨房 家具 住宅 家庭 父母 儿童 亲戚 婚姻 家务 邻居",
      "main": "building:house", "pool": ["person:give", "prop:chair", "person:talk"], "bg": "home"},
+    {"kw": "想 思考 思维 认为 判断 决定 推理 考虑 疑惑 明白 理解 知道 意识 醒悟 聪明 智慧",
+     "main": "person:think", "pool": ["prop:bulb", "prop:question", "prop:puzzle"], "bg": "office"},
+    {"kw": "说 讲 告诉 讨论 辩论 解释 回答 提问 交谈 谈话 交流 表达 陈述 承诺 答应",
+     "main": "person:talk", "pool": ["prop:microphone", "prop:speech", "person:present"], "bg": "conference"},
+    {"kw": "写 记录 签名 填写 登记 书写 批注 起草",
+     "main": "person:sign", "pool": ["prop:pen", "paper:receipt", "paper:book"], "bg": "office"},
+    {"kw": "读 阅读 翻阅 浏览 审阅 朗读 背诵",
+     "main": "person:read", "pool": ["paper:book", "paper:newspaper", "prop:eye"], "bg": "library"},
+    {"kw": "跑 奔 逃 冲 赶 快速 急",
+     "main": "person:run", "pool": ["prop:arrow", "prop:footprints", "prop:wind"], "bg": "stadium"},
+    {"kw": "走 行走 步行 移动 前进 经过 路过 散步 跟随",
+     "main": "person:walk", "pool": ["prop:footprints", "prop:signpost", "prop:arrow"], "bg": "road"},
+    {"kw": "给 送 递 分享 捐 赠送 贡献 提供 供给 交给",
+     "main": "person:give", "pool": ["box:gift", "prop:handshake", "prop:heart"], "bg": "conference"},
+    {"kw": "拿 带 搬 运 携带 举 挑 负荷 承担",
+     "main": "person:carry", "pool": ["box:suitcase", "prop:ladder", "person:work"], "bg": "warehouse"},
+    {"kw": "获得 得到 收到 拥有 取得 赚 挣 赢 领取 继承",
+     "main": "person:give", "pool": ["box:gift", "prop:coins", "prop:medal"], "bg": "market"},
+    {"kw": "失去 丢失 丢 浪费 缺乏 缺少 短缺 遗失 损失",
+     "main": "person:worry", "pool": ["prop:question", "box:suitcase", "prop:puddle"], "bg": "road"},
+    {"kw": "改变 变化 转变 改造 改革 转换 调整 变成 转化 演变",
+     "main": "person:work", "pool": ["prop:arrow", "prop:gear", "prop:mirror"], "bg": "factory"},
+    {"kw": "保持 维持 保存 坚持 保留 继续 稳固 守护 保护 维修",
+     "main": "person:stand", "pool": ["instrument:clock", "paper:book", "prop:shield"], "bg": "office"},
+    {"kw": "开始 启动 创立 建立 开创 发起 开办 开张 起",
+     "main": "person:work", "pool": ["prop:door", "prop:arrow", "prop:flag"], "bg": "office"},
+    {"kw": "结束 完成 终止 停止 关闭 收尾 完毕 罢休 终结",
+     "main": "person:stand", "pool": ["prop:check", "prop:door", "instrument:clock"], "bg": "office"},
+    {"kw": "希望 想要 渴望 追求 梦想 目标 期待 愿望 立志 争取",
+     "main": "person:think", "pool": ["prop:star", "prop:arrow", "prop:mountain"], "bg": "mountain"},
+    {"kw": "重要 关键 主要 核心 重大 首要 至关",
+     "main": "prop:target", "pool": ["prop:star", "prop:warning", "person:think"], "bg": "conference"},
+    {"kw": "困难 复杂 艰难 难 棘手 深奥 曲折",
+     "main": "prop:puzzle", "pool": ["person:think", "prop:fence", "prop:question"], "bg": "mountain"},
+    {"kw": "简单 容易 轻松 便利 方便",
+     "main": "person:sit", "pool": ["prop:check", "prop:door", "prop:arrow"], "bg": "home"},
+    {"kw": "慢 缓慢 迟 拖延 滞后 落后",
+     "main": "person:walk", "pool": ["prop:hourglass", "prop:puddle", "instrument:clock"], "bg": "road"},
+    {"kw": "大 巨大 庞大 宏大 浩大 广阔 辽阔",
+     "main": "building:house", "pool": ["prop:mountain", "person:stand", "crowd:stand"], "bg": "mountain"},
+    {"kw": "小 微小 少量 细 微弱 渺小 琐碎",
+     "main": "prop:dice", "pool": ["person:stand", "prop:cup", "prop:eye"], "bg": "home"},
+    {"kw": "好 优秀 完美 出色 杰出 优良 精彩 卓越",
+     "main": "prop:medal", "pool": ["prop:check", "prop:star", "person:present"], "bg": "ceremony"},
+    {"kw": "坏 差 糟糕 恶劣 劣质 有害",
+     "main": "prop:warning", "pool": ["person:worry", "prop:puddle", "prop:zigzag"], "bg": "storm"},
+    {"kw": "新 现代 新鲜 创新 最新 刚",
+     "main": "box:gift", "pool": ["prop:arrow", "plant:sprout", "prop:star"], "bg": "market"},
+    {"kw": "旧 古老 传统 过时 陈旧 古代 原有",
+     "main": "paper:book", "pool": ["prop:memorial", "prop:log", "person:read"], "bg": "museum"},
+    {"kw": "多 丰富 大量 众多 频繁 密集 充足",
+     "main": "crowd:stand", "pool": ["box:container", "prop:coins", "prop:shelves"], "bg": "warehouse"},
+    {"kw": "少 稀少 罕见 稀缺 个别 稀稀落落",
+     "main": "prop:dice", "pool": ["person:think", "prop:question", "prop:shelves"], "bg": "museum"},
+    {"kw": "和平 安宁 平静 稳定 和谐 平衡",
+     "main": "prop:heart", "pool": ["crowd:stand", "person:talk", "prop:scale"], "bg": "campus"},
+    {"kw": "能源 电力 燃料 石油 煤炭 发电 供电",
+     "main": "instrument:battery", "pool": ["building:factory", "prop:lightning", "person:work"], "bg": "factory"},
+    {"kw": "电视 媒体 新闻 报道 镜头 节目 频道 直播 拍摄",
+     "main": "instrument:projector", "pool": ["instrument:camera", "paper:newspaper", "crowd:stand"], "bg": "studio"},
+    {"kw": "城市 乡村 农村 都市 郊区 街道 人口",
+     "main": "building:house", "pool": ["prop:road", "crowd:stand", "plant:tree"], "bg": "street"},
+    {"kw": "材料 原料 资源 木材 钢铁 布匹 库存 物资",
+     "main": "box:container", "pool": ["prop:log", "prop:supply", "person:work"], "bg": "warehouse"},
+    {"kw": "数学 几何 形状 角度 边 测量 计算 公式",
+     "main": "prop:ruler", "pool": ["prop:diamond", "prop:parallel", "prop:percent"], "bg": "classroom"},
+    {"kw": "东西南北 方位 方向 导航 指引 指南 罗盘",
+     "main": "prop:signpost", "pool": ["prop:globe", "prop:arrow", "prop:compass"], "bg": "crossroads"},
+    {"kw": "愤怒 生气 恼火 愤慨 气愤 暴怒 怒",
+     "main": "person:refuse", "pool": ["prop:lightning", "prop:warning", "prop:face"], "bg": "storm"},
+    {"kw": "悲伤 难过 心痛 忧郁 沮丧 失望 眼泪 哭",
+     "main": "person:worry", "pool": ["prop:heart", "prop:water", "prop:face"], "bg": "home"},
+    {"kw": "惊讶 震惊 意外 突然 奇怪 惊奇",
+     "main": "person:talk", "pool": ["prop:bell", "prop:question", "prop:eye"], "bg": "theater"},
+    {"kw": "财富 贫穷 贫困 富裕 巨富 缺钱",
+     "main": "prop:coins", "pool": ["building:bank", "person:worry", "box:container"], "bg": "bank"},
+    {"kw": "工具 器具 装置 仪器 设备 器械 用具",
+     "main": "prop:toolbox", "pool": ["box:container", "instrument:beaker", "prop:lever"], "bg": "workshop"},
+    {"kw": "污染 废物 垃圾 排放 有毒 雾霾 环保",
+     "main": "prop:puddle", "pool": ["building:factory", "prop:warning", "prop:cloud"], "bg": "storm"},
 ]
 
 # 词性回退模板（未命中关键词时）
@@ -185,7 +266,84 @@ def zh_label(asset: str) -> str:
     return LABELS.get(asset, asset.split(":")[-1])
 
 
+def match_domain(text: str) -> dict | None:
+    for dom in DOMAINS:
+        for kw in dom["kw"].split():
+            if kw in text:
+                return dom
+    return None
+
+
+def refresh_fallback() -> int:
+    """只重生成 design_source 为 fallback_template 的词条（命中层不动）。"""
+    lex_rows = json.loads(LEXICON.read_text(encoding="utf-8"))
+    lexicon_by_word = {r["headword"].casefold(): r for r in lex_rows}
+    cls_file = BASE / "qa-triage/bg-visual-classes.json"
+    bg_class = json.loads(cls_file.read_text(encoding="utf-8")) if cls_file.is_file() else {}
+    used: set[tuple[str, frozenset[str]]] = set()
+    for bdir in sorted(BATCHES.glob("b*")):
+        m = bdir / "scene-manifest.json"
+        if m.is_file():
+            d = json.loads(m.read_text(encoding="utf-8"))
+            for it in d.get("items", []):
+                used.add((bg_class.get(it["background"], it["background"]), frozenset(it["assets"])))
+    fixed = 0
+    for bdir in sorted(BATCHES.glob("b*")):
+        design_path = bdir / "scene-design.json"
+        if not design_path.is_file():
+            continue
+        design = json.loads(design_path.read_text(encoding="utf-8"))
+        changed = False
+        for w, sc in design["scenes"].items():
+            if not sc.get("design_source", "").startswith("fallback"):
+                continue
+            row = lexicon_by_word.get(w)
+            if not row:
+                continue
+            wid = row["id"]
+            pos = (row.get("pos") or "n.").strip()
+            sense0 = (row.get("senses_zh") or [""])[0]
+            text = f"{row['headword']} {sense0} {' '.join((row.get('senses_zh') or [])[1:8])}"
+            dom = match_domain(text)
+            if not dom:
+                continue
+            h = int(hashlib.sha256(wid.encode("utf-8")).hexdigest(), 16)
+            pool = list(dom["pool"]) + [a for a in ["person:talk", "paper:book", "prop:pen", "prop:arrow", "prop:eye", "prop:check", "prop:star", "prop:coins", "prop:heart", "prop:question", "person:read", "person:work", "crowd:stand", "prop:bulb", "prop:gear", "paper:newspaper", "prop:window", "instrument:clock", "prop:door", "prop:shelves"] if a not in dom["pool"]]
+            placed = False
+            for attempt in range(200):
+                s2 = pool[(h + attempt) % len(pool)]
+                s3 = pool[(h // 7 + attempt * 5) % len(pool)]
+                if s3 == s2:
+                    continue
+                assets = [dom["main"], s2, s3]
+                if len(set(assets)) < 3:
+                    continue
+                bg_try = dom["bg"] if attempt < 8 else list({"museum", "theater", "lab", "park", "garden", "campus", "office", "factory", "harbor", "storm", "market", "road", "mountain", "kitchen", "clinic", "workshop", "studio", "stadium", "gallery", "classroom", "home", "courtroom", "library", "conference", "street", "sunrise", "shelter", "bank", "bridge", "crossroads", "shore", "forest", "cafe", "warehouse", "archery", "hotel"})[(h + attempt) % 36]
+                vcls = bg_class.get(bg_try, bg_try)
+                key = (vcls, frozenset(assets))
+                if key not in used:
+                    used.add(key)
+                    labels = "、".join(zh_label(a) for a in assets)
+                    sc["background"] = bg_try
+                    sc["layers"] = [[assets[0], 200, 80, 240, 240], [assets[1], 55, 290, 130, 135], [assets[2], 455, 290, 130, 135]]
+                    sc["memory_cue"] = f"「{sense0[:14]}」的示意：{labels} 同框，联想词义。"
+                    sc["design_source"] = "keyword_engine:" + dom["kw"].split()[0]
+                    placed = True
+                    fixed += 1
+                    changed = True
+                    break
+        if changed:
+            design_path.write_text(json.dumps(design, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({"fallback_rescued": fixed}, ensure_ascii=False))
+    return 0
+
+
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--refresh-fallback", action="store_true", help="只重生成回退层词条的设计")
+    args = ap.parse_args()
+    if args.refresh_fallback:
+        return refresh_fallback()
     lexicon = json.loads(LEXICON.read_text(encoding="utf-8"))
     by_id = {r["id"]: r for r in lexicon}
 
