@@ -49,3 +49,24 @@ test("expansionToWords skips malformed items and disabled batches", () => {
   ]);
   assert.deepEqual(out, []);
 });
+
+test("hit-layer and batch-design admitted by user arbitration; fallback gated", () => {
+  const out = expansionToWords([
+    {
+      batch: "bZ",
+      default_learning_enabled: false,
+      items: [
+        { id: "hit-1", headword: "alpha", pos: "n.", target_sense: "gloss", design_source: "keyword_engine:research" },
+        { id: "batch-1", headword: "gamma", pos: "n.", target_sense: "gloss", design_source: "batch_design" },
+        { id: "fallback-1", headword: "beta", pos: "n.", target_sense: "gloss", design_source: "fallback_template:n." },
+        { id: "unknown-1", headword: "delta", pos: "n.", target_sense: "gloss" },
+      ],
+    },
+    {
+      batch: "b-approved",
+      default_learning_enabled: true,
+      items: [{ id: "approved-1", headword: "approved", pos: "n.", target_sense: "approved gloss" }],
+    },
+  ]);
+  assert.deepEqual(out.map((x) => x.ref.id), ["hit-1", "batch-1", "approved-1"]);
+});

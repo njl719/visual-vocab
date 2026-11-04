@@ -12,6 +12,7 @@ export interface ExpansionItem {
   image?: string | null;
   uk?: string | null;
   us?: string | null;
+  design_source?: string;
 }
 
 export interface ExpansionBatch {
@@ -20,15 +21,27 @@ export interface ExpansionBatch {
   items: ExpansionItem[];
 }
 
-/** 通过人工 QA 的批次（default_learning_enabled=true）词条映射为词库条目。 */
+/**
+ * 学习准入（2026-11-04 用户仲裁「命中层直接开放」）：
+ * - 命中层/批次手工设计（design_source 非 fallback_template）自动可学，
+ *   质量靠应用内图片反馈做事后筛除与重做；
+ * - 回退层（fallback_template）保持门禁，重设计后自动进入；
+ * - 批次翻转 default_learning_enabled 仍可整批放开（含回退层）。 */
+function learningAdmitted(it: ExpansionItem, batchEnabled: boolean): boolean {
+  if (batchEnabled) return true;
+  const ds = it.design_source ?? "";
+  return ds !== "" && !ds.startsWith("fallback_template");
+}
+
 export function expansionToWords(
   batches: ExpansionBatch[] | null | undefined,
 ): { ref: WordRef; entry: Entry }[] {
   const out: { ref: WordRef; entry: Entry }[] = [];
   for (const b of batches ?? []) {
-    if (b.default_learning_enabled !== true) continue;
+    const batchEnabled = b.default_learning_enabled === true;
     for (const it of b.items ?? []) {
       if (!it.id || !it.headword) continue;
+      if (!learningAdmitted(it, batchEnabled)) continue;
       const pos = (it.pos ?? "").trim();
       const zh = (it.target_sense ?? "").trim();
       const entry: Entry = {
