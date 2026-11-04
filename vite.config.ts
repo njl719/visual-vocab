@@ -39,6 +39,35 @@ function localMedia(
     return;
   }
   // --- 视觉扩充批次 QA 审核通道（仅开发/预览服务器，私有数据不出 .local）---
+  // --- 双共识替换图：按账本供图（用户规则 2026-11-04：两会话同意 → 直接放入）---
+  const consensus = route.match(/^\/local\/consensus\/(rb27-[\w-]+)\.(webp|png|jpg|jpeg|svg)$/);
+  if (req.method === "GET" && consensus) {
+    try {
+      const ledgerPath = path.join(root, "visual-expansion/consensus-ledger.json");
+      if (!fs.existsSync(ledgerPath)) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      const entry = JSON.parse(fs.readFileSync(ledgerPath, "utf8"))[consensus[1]];
+      const rel = entry?.image;
+      // 账本路径相对项目根（.local 的上一级）
+      const file = rel && path.join(root, "..", rel);
+      if (!file || !fs.existsSync(file)) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      const ext = path.extname(file).toLowerCase();
+      res.setHeader("Content-Type", ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/svg+xml");
+      res.setHeader("Cache-Control", "private, no-store");
+      fs.createReadStream(file).pipe(res);
+    } catch {
+      res.statusCode = 500;
+      res.end();
+    }
+    return;
+  }
   const qaBatch = route.match(/^\/local\/qa-expansion\/batch\/(b\d{3}-\d{4}-\d{4})\/([\w.-]+\.(?:svg|png|jpg|jpeg|webp))$/);
   if (req.method === "GET" && qaBatch) {
     const file = path.join(root, "visual-expansion/batches", qaBatch[1], "images", qaBatch[2]);
@@ -70,6 +99,13 @@ function localMedia(
       if (fs.existsSync(audioMapPath)) {
         audioMap = JSON.parse(fs.readFileSync(audioMapPath, "utf8"));
       }
+      // 双共识账本（scripts/apply_consensus_pack.py / CONSENSUS-PROTOCOL.md）：
+      // 两会话都同意的替换图 → 覆盖词条图片与线索。
+      let consensus: Record<string, { image?: string; memory_cue?: string }> = {};
+      const consensusPath = path.join(root, "visual-expansion/consensus-ledger.json");
+      if (fs.existsSync(consensusPath)) {
+        consensus = JSON.parse(fs.readFileSync(consensusPath, "utf8"));
+      }
       for (const dir of fs.readdirSync(batchesDir).sort()) {
         const manifestPath = path.join(batchesDir, dir, "scene-manifest.json");
         if (!fs.existsSync(manifestPath)) continue;
@@ -86,14 +122,19 @@ function localMedia(
             designSource[w] = (sc as { design_source?: string }).design_source || batchDefault;
           }
         }
-        const items = (data.items || []).map((it: { image?: string; id?: string; headword?: string }) => ({
+        const items = (data.items || []).map((it: { image?: string; id?: string; headword?: string; memory_cue?: string }) => {
+          const cons = it.id ? consensus[it.id] : undefined;
+          return {
           ...it,
-          image: it.image ? `/local/qa-expansion/batch/${dir}/${path.basename(it.image)}` : null,
+          image: cons?.image ? `/local/consensus/${it.id}.${cons.image.split(".").pop()}` : it.image ? `/local/qa-expansion/batch/${dir}/${path.basename(it.image)}` : null,
+          memory_cue: cons?.memory_cue || it.memory_cue,
           triage: (it.id && triage[it.id]) || [],
+          consensus: cons ? true : undefined,
           design_source: (it.headword && designSource[it.headword.toLowerCase()]) || "",
           uk: it.id && audioMap[it.id]?.uk ? `/local/audio/${it.id}/uk` : null,
           us: it.id && audioMap[it.id]?.us ? `/local/audio/${it.id}/us` : null,
-        }));
+          };
+        });
         payload.batches.push({ batch: dir, semantic_review_status: data.semantic_review_status, default_learning_enabled: data.default_learning_enabled === true, items });
         payload.total += items.length;
       }
