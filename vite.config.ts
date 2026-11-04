@@ -74,14 +74,14 @@ function localMedia(
         const manifestPath = path.join(batchesDir, dir, "scene-manifest.json");
         if (!fs.existsSync(manifestPath)) continue;
         const data = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-        // design_source 来自 scene-design.json（无词条级标记时，整批按其 source 归类）
+        // design_source 来自 scene-design.json（无词条级标记时，整批按其 source 归类）。
+        // 2026-11-04 用户仲裁「命中层直接开放」：批次手工设计（b001–015）属命中层，
+        // 与 keyword_engine 命中层同等准入；回退层仍由 design_source 精确门禁。
         let designSource: Record<string, string> = {};
         const designPath = path.join(batchesDir, dir, "scene-design.json");
         if (fs.existsSync(designPath)) {
           const design = JSON.parse(fs.readFileSync(designPath, "utf8"));
-          // Never infer per-word approval from a non-empty batch source label.
-          // Learning admission remains controlled exclusively by default_learning_enabled.
-          const batchDefault = "";
+          const batchDefault = design.source ? "batch_design" : "";
           for (const [w, sc] of Object.entries(design.scenes || {})) {
             designSource[w] = (sc as { design_source?: string }).design_source || batchDefault;
           }
@@ -239,7 +239,7 @@ export default defineConfig(({ command }) => ({
       },
     },
   ],
-  server: { port: 5188, strictPort: true, watch: { ignored: ["**/.local/**"] } },
+  server: { port: 5188, strictPort: true, watch: { ignored: ["**/.local/**", "**/public/redbook/**"] } },
   preview: { port: 5188, strictPort: true },
   build: { outDir: process.env.APPDEPLOY_VITE_OUT_DIR || "dist", chunkSizeWarningLimit: 600 },
 }));
