@@ -57,8 +57,8 @@ class VisualExpansionBatchTests(unittest.TestCase):
         for manifest_path in sorted((ROOT / ".local" / "visual-expansion" / "batches").glob("b*/scene-manifest.json")):
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             hashes.extend(item["sha256"] for item in manifest["items"])
-        self.assertEqual(len(hashes), 1500)
-        self.assertEqual(len(set(hashes)), 1500)
+        self.assertEqual(len(hashes), 6529)
+        self.assertEqual(len(set(hashes)), 6529)
 
     def test_fourth_batch_301_to_400_is_complete_and_uses_semantic_assets(self):
         batch = ROOT / ".local" / "visual-expansion" / "batches" / "b004-0301-0400"
@@ -106,7 +106,7 @@ class VisualExpansionBatchTests(unittest.TestCase):
                 self.assertTrue(item["target_sense"])
                 self.assertTrue(item["memory_cue"])
                 checked += 1
-        self.assertEqual(checked, 1500)
+        self.assertEqual(checked, 6529)
 
     def test_sixth_batch_501_to_600_is_complete_and_uses_new_semantic_assets(self):
         batch = ROOT / ".local" / "visual-expansion" / "batches" / "b006-0501-0600"
