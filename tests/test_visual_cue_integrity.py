@@ -22,9 +22,10 @@ class VisualCueIntegrityTests(unittest.TestCase):
                     self.assertNotIn('?', cue, 'question-mark replacement indicates lost Unicode text')
                     self.assertFalse(any(ord(ch) == 0xFFFD for ch in cue), 'Unicode replacement character indicates decoding loss')
                     self.assertGreaterEqual(len(cue), 10, 'memory cue is too short to encode a useful bridge')
-                    self.assertEqual(manifest_cues[word.casefold()], cue, 'manifest must reflect the scene-design cue')
+                    self.assertEqual(manifest_cues[word.casefold()], cue, 'scene-design must mirror the canonical manifest cue')
                 checked += 1
-        self.assertEqual(checked, 1500)
+        expected = len(json.loads((ROOT / '.local' / 'visual-expansion' / 'lexicon.json').read_text(encoding='utf-8')))
+        self.assertEqual(checked, expected)
 
 
 if __name__ == '__main__':

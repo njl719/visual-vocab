@@ -11,9 +11,9 @@ export function About() {
           <p className="eyebrow">关于词光</p>
           <h1 className="display">一词一画，牢记考研词汇。</h1>
           <p className="lede">
-            词光 Visual Vocab 以 2027 版考研英语《红宝书》为目标词库，当前已整理 {atlas.count.toLocaleString()} 个词条。每个词一幅记忆图、精简释义和例句，配发音与易混提示，用 FSRS 间隔复习安排巩固。学会一个，就在你的星图上点亮一颗星。
+            词光 Visual Vocab 以 2027 版考研英语《红宝书》为目标词库，当前线上开放 {atlas.count.toLocaleString()} 个经核验的样板词条。每个词配有原创记忆插画、精简释义、例句和英美发音，并用 FSRS 间隔复习安排巩固。学会一个，就在你的星图上点亮一颗星。
           </p>
-          <p className="lede">它免费、本地运行、无需注册。代码以 MIT 开源；红宝书词条与学习记录仅保存在你的设备上，不对外分发。</p>
+          <p className="lede">学习记录保存在当前浏览器本地，可随时导出备份。线上只发布这 100 个样板词及其配套媒体；完整红宝书资料和未审核扩充批次均未发布。</p>
           <div className="about-actions">
             <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noreferrer">
               <Github size={18} /> 在 GitHub 上查看
@@ -39,7 +39,7 @@ export function About() {
               <b>分数诚实。</b>只算第一次作答。答错的词会换个题型再见一面，但不会抬高正确率。
             </li>
             <li>
-              <b>进度只属于你。</b>没有账号，没有服务器，数据存在你的浏览器里，随时能导出。
+              <b>本地优先，云端可选。</b>游客数据保存在浏览器；登录后可在自己的设备间同步，随时导出备份。
             </li>
           </ul>
         </section>

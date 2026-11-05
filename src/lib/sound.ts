@@ -2,7 +2,7 @@
  * Sound design: short UI cues and looping ambience, played through Web Audio so
  * loops are gapless and the ambience can duck under pronunciations.
  */
-const BASE = `${import.meta.env.BASE_URL}sfx/`;
+import { mediaUrl } from "./media";
 
 export type Cue = "correct" | "wrong" | "flip" | "page" | "complete" | "streak" | "start" | "tap" | "key" | "twinkle" | "fly" | "ignite";
 export const AMBIENCE = [
@@ -51,8 +51,9 @@ function load(file: string) {
   let p = buffers.get(file);
   if (!p) {
     const c = audio();
-    p = c
-      ? fetch(BASE + file)
+    const source = mediaUrl("sfx/" + file);
+    p = c && source
+      ? fetch(source)
           .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
           .then((b) => c.decodeAudioData(b))
           .catch(() => null)

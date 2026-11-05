@@ -11,3 +11,5 @@ output/
 *.tsbuildinfo
 __pycache__/
 *.py[cod]
+public/redbook/
+public/resources/icon-*.png

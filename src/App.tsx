@@ -1,7 +1,8 @@
 import { BookOpen, ChevronLeft, ChevronRight, Compass, Github, Keyboard, Moon, Search, Sun, User } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AtlasContext, useAtlas, useEntry } from "./atlas/context";
-import { loadOpenAtlas, loadPrivateAtlas } from "./atlas/data";
+import { loadPrivateAtlas } from "./atlas/data";
+import { ensureOfflineWorker } from "./lib/offline";
 import type { Atlas } from "./atlas/types";
 import { REPO_URL } from "./config";
 import { closeWord, currentLocation, go, openWord, useLocation, type Route } from "./lib/router";
@@ -15,6 +16,7 @@ import { QaReview } from "./pages/QaReview";
 import { Today } from "./pages/Today";
 import { cue } from "./lib/sound";
 import { store, useStore } from "./store/store";
+import { signIn, startCloudSync, useCloud } from "./store/cloud";
 import { EntryView } from "./ui/EntryView";
 import { AmbienceController, AmbiencePicker } from "./ui/Ambience";
 import { Logo } from "./ui/Logo";
@@ -44,50 +46,32 @@ function useTheme() {
 
 export default function App() {
   const [atlas, setAtlas] = useState<Atlas | null>(null);
-  const [open, setOpen] = useState<Atlas | null>(null);
   const [priv, setPriv] = useState<Atlas | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const dataset = useStore((s) => s.settings.dataset);
   useTheme();
 
   useEffect(() => {
     let alive = true;
     void (async () => {
-      // 开放图鉴是可选数据源：缺失时仍然用红宝书私有词库启动。
-      let openAtlas: Atlas | null = null;
       try {
-        openAtlas = await loadOpenAtlas();
+        await ensureOfflineWorker();
+        const sample = await loadPrivateAtlas();
+        if (!alive) return;
+        setPriv(sample);
+        if (store.get().settings.dataset !== "private") {
+          store.settings({ dataset: "private" });
+        }
+        store.useDataset(sample.id);
+        void startCloudSync(sample.id);
+        setAtlas(sample);
       } catch {
-        openAtlas = null;
+        if (alive) setError("红宝书 100 词样板加载失败：请检查媒体资源包是否完整后重新加载。");
       }
-      if (!alive) return;
-      setOpen(openAtlas);
-      let privAtlas: Atlas | null = null;
-      try {
-        privAtlas = await loadPrivateAtlas(openAtlas);
-      } catch {
-        privAtlas = null;
-      }
-      if (!alive) return;
-      setPriv(privAtlas);
-      // 私有词库可用但开放图鉴缺失时，把数据集设置纠正到私有词库，保持界面与实际一致。
-      if (!openAtlas && privAtlas && store.get().settings.dataset === "open") {
-        store.settings({ dataset: "private" });
-      }
-      if (!openAtlas && !privAtlas) setError("没有可用的词库：请确认词库数据已放置到对应位置后重新加载。");
     })();
     return () => {
       alive = false;
     };
   }, []);
-
-  useEffect(() => {
-    const next = (dataset === "private" && priv) || open || priv;
-    if (next && next !== atlas) {
-      store.useDataset(next.id);
-      setAtlas(next);
-    }
-  }, [dataset, open, priv, atlas]);
 
   if (error)
     return (
@@ -117,9 +101,10 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
   const { route, word } = useLocation();
   const onboarded = useStore((s) => s.settings.onboarded);
   const theme = useStore((s) => s.settings.theme);
+  const cloud = useCloud();
   const [palette, setPalette] = useState(false);
   const [splash, setSplash] = useState(shouldShowSplash);
-  const focus = route.page === "learn" || route.page === "qa";
+  const focus = route.page === "learn" || (route.page === "qa" && import.meta.env.DEV);
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -170,6 +155,23 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
             <a className="icon-btn hide-sm" href="#/about" aria-label="关于与开源" title="关于与开源">
               <Github size={19} />
             </a>
+            {cloud.user ? (
+              <a className="account-entry is-signed-in" href="#/me" title={cloud.user.email || "账号与同步设置"}>
+                <User size={16} />
+                <span>{cloud.user.name || "已登录"}</span>
+              </a>
+            ) : (
+              <button
+                className="account-entry"
+                type="button"
+                onClick={() => void signIn()}
+                disabled={!cloud.ready}
+                aria-label="登录并开启跨设备同步"
+              >
+                <User size={16} />
+                <span>{cloud.ready ? "登录" : "检查账号…"}</span>
+              </button>
+            )}
           </div>
         </header>
       )}
@@ -181,7 +183,7 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
         {route.page === "practice" && <Practice />}
         {route.page === "me" && <Me privateAvailable={privateAvailable} />}
         {route.page === "about" && <About />}
-        {route.page === "qa" && <QaReview />}
+        {route.page === "qa" && import.meta.env.DEV && <QaReview />}
       </main>
 
       {!focus && (

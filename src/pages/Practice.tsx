@@ -4,6 +4,7 @@ import { prefetch, useAtlas } from "../atlas/context";
 import type { Entry } from "../atlas/types";
 import { play, stopAudio } from "../lib/audio";
 import { cue } from "../lib/sound";
+import { mediaUrl } from "../lib/media";
 import { hashSeed, shuffle } from "../lib/text";
 import { clean, correctCharacterCount, same, typingDelta, typingMetrics } from "../lib/typing";
 import { store, useStore } from "../store/store";
@@ -90,7 +91,7 @@ export function Practice() {
           </button>
         </section>
         <section className="panel practice-side">
-          <img src={`${import.meta.env.BASE_URL}brand/${mode === "dictation" ? "listen" : "typing"}.webp`} alt="" />
+          <img src={mediaUrl("brand/" + (mode === "dictation" ? "listen" : "typing") + ".webp") ?? undefined} alt="" />
           <dl className="mini-stats">
             <div>
               <dt>最佳速度</dt>

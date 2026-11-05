@@ -51,6 +51,10 @@ export interface Progress {
   imageFeedback: Record<string, ImageFeedback>;
   /** Rolling list of recent mistakes, newest first. */
   mistakes: string[];
+  /** Timestamp for the last progress mutation; used for cross-device reconciliation. */
+  updatedAt: number;
+  /** Per-word mutation timestamps, including bookmark removals. */
+  wordUpdatedAt: Record<string, number>;
 }
 
 export interface Settings {
@@ -79,7 +83,7 @@ export const defaultSettings: Settings = {
   spell: true,
   startLevel: 0,
   onboarded: false,
-  dataset: "open",
+  dataset: "private",
   ambience: "stars",
   ambienceVolume: 0.45,
   splash: true,
@@ -95,12 +99,15 @@ export const emptyProgress = (datasetId: string): Progress => ({
   session: null,
   imageFeedback: {},
   mistakes: [],
+  updatedAt: 0,
+  wordUpdatedAt: {},
 });
 
 export const dayKey = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const SETTINGS_KEY = "word-atlas:settings";
+const SETTINGS_UPDATED_KEY = "word-atlas:settings-updated-at";
 const progressKey = (id: string) => `word-atlas:v2:${id}`;
 
 function read<T>(key: string): T | null {
@@ -148,6 +155,10 @@ export function sanitizeProgress(v: unknown, datasetId: string): Progress {
   if (isObj(v.cards)) for (const [k, c] of Object.entries(v.cards)) if (validCard(c)) out.cards[k] = c;
   if (Array.isArray(v.bookmarks)) out.bookmarks = v.bookmarks.filter((x): x is string => typeof x === "string").slice(0, 20000);
   if (Array.isArray(v.mistakes)) out.mistakes = v.mistakes.filter((x): x is string => typeof x === "string").slice(0, 300);
+  if (num(v.updatedAt, 0)) out.updatedAt = v.updatedAt as number;
+  if (isObj(v.wordUpdatedAt)) {
+    for (const [id, at] of Object.entries(v.wordUpdatedAt)) if (num(at, 0)) out.wordUpdatedAt[id] = at as number;
+  }
   if (isObj(v.imageFeedback)) {
     for (const [id, rating] of Object.entries(v.imageFeedback)) {
       if (rating === "clear" || rating === "unclear" || rating === "misleading") out.imageFeedback[id] = rating;
@@ -212,12 +223,14 @@ interface State {
   progress: Progress;
   settings: Settings;
   saveError: boolean;
+  settingsUpdatedAt: number;
 }
 
 let state: State = {
   progress: emptyProgress("word-atlas-open"),
   settings: sanitizeSettings(read(SETTINGS_KEY)),
   saveError: false,
+  settingsUpdatedAt: read<number>(SETTINGS_UPDATED_KEY) ?? 0,
 };
 const listeners = new Set<() => void>();
 let saveTimer: number | undefined;
@@ -241,7 +254,7 @@ export function flush() {
   if (!dirty) return;
   dirty = false;
   const progressOk = loadedId !== state.progress.datasetId || write(progressKey(state.progress.datasetId), state.progress);
-  const ok = progressOk && write(SETTINGS_KEY, state.settings);
+  const ok = progressOk && write(SETTINGS_KEY, state.settings) && write(SETTINGS_UPDATED_KEY, state.settingsUpdatedAt);
   if (ok === state.saveError) {
     state = { ...state, saveError: !ok };
     emit();
@@ -278,13 +291,48 @@ export const store = {
     loadedId = datasetId;
     emit();
   },
+  restore(progress: unknown, settings: unknown, settingsUpdatedAt = Date.now()) {
+    const datasetId = state.progress.datasetId;
+    state = {
+      ...state,
+      progress: sanitizeProgress(progress, datasetId),
+      settings: sanitizeSettings(settings),
+      settingsUpdatedAt,
+      saveError: false,
+    };
+    loadedId = datasetId;
+    markDirty();
+    flush();
+    emit();
+  },
   progress(fn: (p: Progress) => Progress) {
-    state = { ...state, progress: fn(state.progress) };
+    const previous = state.progress;
+    const next = fn(previous);
+    const now = Date.now();
+    const wordUpdatedAt = { ...next.wordUpdatedAt };
+    const ids = new Set([
+      ...Object.keys(previous.cards),
+      ...Object.keys(next.cards),
+      ...previous.bookmarks,
+      ...next.bookmarks,
+      ...Object.keys(previous.imageFeedback),
+      ...Object.keys(next.imageFeedback),
+    ]);
+    for (const id of ids) {
+      const cardChanged = JSON.stringify(previous.cards[id]) !== JSON.stringify(next.cards[id]);
+      const bookmarkChanged = previous.bookmarks.includes(id) !== next.bookmarks.includes(id);
+      const feedbackChanged = previous.imageFeedback[id] !== next.imageFeedback[id];
+      if (cardChanged || bookmarkChanged || feedbackChanged) wordUpdatedAt[id] = now;
+    }
+    state = {
+      ...state,
+      progress: { ...next, updatedAt: now, wordUpdatedAt },
+    };
     emit();
     scheduleSave();
   },
   settings(patch: Partial<Settings>) {
-    state = { ...state, settings: { ...state.settings, ...patch } };
+    state = { ...state, settings: { ...state.settings, ...patch }, settingsUpdatedAt: Date.now() };
     emit();
     scheduleSave();
   },
@@ -337,7 +385,7 @@ export function importBackup(text: string): { ok: true; cards: number } | { ok: 
   const id = state.progress.datasetId;
   if (data.progress.datasetId !== id) return { ok: false, error: "备份来自另一个词库，请先切换到对应词库。" };
   const progress = sanitizeProgress({ ...data.progress, session: null }, id);
-  state = { ...state, progress, settings: { ...sanitizeSettings(data.settings), onboarded: true } };
+  state = { ...state, progress: { ...progress, updatedAt: Date.now() }, settings: { ...sanitizeSettings(data.settings), onboarded: true }, settingsUpdatedAt: Date.now() };
   emit();
   markDirty();
   flush();
@@ -345,7 +393,7 @@ export function importBackup(text: string): { ok: true; cards: number } | { ok: 
 }
 
 export function resetProgress() {
-  state = { ...state, progress: emptyProgress(state.progress.datasetId) };
+  state = { ...state, progress: { ...emptyProgress(state.progress.datasetId), updatedAt: Date.now() } };
   emit();
   markDirty();
   flush();

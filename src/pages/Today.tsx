@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import { go, openWord } from "../lib/router";
 import { cue } from "../lib/sound";
+import { mediaUrl } from "../lib/media";
 import { hashSeed } from "../lib/text";
 import { buildSession, masteredCount, todayPlan } from "../store/session";
 import { isMastered } from "../store/srs";
@@ -11,8 +12,6 @@ import { Galaxy } from "../galaxy/Galaxy";
 import { Highlight, Pronounce } from "../ui/EntryView";
 import { Illustration } from "../ui/Illustration";
 import { Ring } from "../ui/Ring";
-
-const BRAND = `${import.meta.env.BASE_URL}brand`;
 
 function greeting(h: number) {
   if (h < 5) return "夜深了";
@@ -84,7 +83,7 @@ export function Today() {
       </header>
 
       <section className={`journey ${total === 0 && !active ? "is-clear" : ""}`}>
-        <img className="journey-art" src={`${BRAND}/hero.webp`} alt="" fetchPriority="high" />
+        <img className="journey-art" src={mediaUrl("brand/hero.webp") ?? undefined} alt="" fetchPriority="high" />
         <div className="journey-body">
           {active ? (
             <>
@@ -330,7 +329,7 @@ function Topics() {
         {atlas.topics.map(([key, name], i) => (
           <li key={key}>
             <button onClick={() => go({ page: "atlas", topic: key })}>
-              <img src={`${BRAND}/topic-${key}.webp`} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
+              <img src={mediaUrl("brand/topic-" + key + ".webp") ?? undefined} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
               <span>
                 <b>{name}</b>
                 <small>{counts[i]} 个词</small>

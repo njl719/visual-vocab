@@ -626,6 +626,45 @@ code {
   align-items: center;
   gap: 4px;
 }
+.account-entry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition: transform 0.2s, box-shadow 0.2s, background-color 0.2s;
+}
+.account-entry:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.account-entry:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.account-entry.is-signed-in {
+  border-color: var(--line-strong);
+  background: var(--card);
+  color: var(--ink);
+}
+.account-entry.is-signed-in:hover {
+  background: var(--card-2);
+}
+.account-entry span {
+  max-width: 108px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .search-pill {
   display: none;
   align-items: center;
@@ -668,6 +707,19 @@ code {
     display: none;
   }
   .hide-sm {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  .search-pill {
+    display: none;
+  }
+  .account-entry {
+    width: 40px;
+    padding: 0;
+    gap: 0;
+  }
+  .account-entry span {
     display: none;
   }
 }

@@ -2,6 +2,7 @@ import { Check, ChevronLeft, ChevronRight, Download, Upload, X } from "lucide-re
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { exportPayload, loadVerdicts, saveVerdicts, type QaRejectReason, type QaVerdicts } from "../lib/qaVerdicts";
 import { go } from "../lib/router";
+import { nextQaCursor } from "../lib/qaCursor";
 import { useKeys } from "./Learn";
 
 interface QaItem {
@@ -90,9 +91,11 @@ export function QaReview() {
         saveVerdicts(next);
         return next;
       });
-      setCursor((c) => Math.min(c + 1, visible.length - 1));
+      // In the "todo" view, recording removes this card from the visible list.
+      // Keep the same index so the next unreviewed card slides into its place.
+      setCursor((c) => nextQaCursor(c, visible.length, filter === "todo"));
     },
-    [current, visible.length],
+    [current, filter, visible.length],
   );
 
   const sync = useCallback(async () => {

@@ -2,6 +2,7 @@ import { Grid3x3, List, Search, Sparkles, X } from "lucide-react";
 import { Galaxy } from "../galaxy/Galaxy";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
+import { mediaUrl } from "../lib/media";
 import type { WordRef } from "../atlas/types";
 import { morphFrom } from "../lib/motion";
 import { go, openWord, type Route } from "../lib/router";
@@ -228,7 +229,7 @@ export function AtlasPage({
         <Galaxy mode="full" focus={q.trim() ? list[0]?.id : null} />
       ) : list.length === 0 ? (
         <div className="empty">
-          <img src={`${import.meta.env.BASE_URL}brand/empty.webp`} alt="" />
+          <img src={mediaUrl("brand/empty.webp") ?? undefined} alt="" />
           <p>这片星域还没有词。换个筛选条件试试。</p>
         </div>
       ) : view === "grid" ? (

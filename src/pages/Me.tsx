@@ -1,9 +1,11 @@
 import { Download, RotateCcw, Upload } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
 import { isMastered } from "../store/srs";
 import { dayKey, exportBackup, importBackup, resetProgress, store, useStore, type Settings } from "../store/store";
 import { toast } from "../ui/Toast";
+import { cacheOfflinePack, readOfflineCacheStatus, type OfflineCacheStatus } from "../lib/offline";
+import { signIn, signOut, syncNow, useCloud } from "../store/cloud";
 import { streakOf } from "./Today";
 
 export function Me({ privateAvailable }: { privateAvailable: boolean }) {
@@ -11,7 +13,11 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
   const progress = useStore((s) => s.progress);
   const settings = useStore((s) => s.settings);
   const saveError = useStore((s) => s.saveError);
+  const cloud = useCloud();
   const file = useRef<HTMLInputElement>(null);
+  const [offlineStatus, setOfflineStatus] = useState<OfflineCacheStatus | null>(null);
+  const [offlineBusy, setOfflineBusy] = useState(false);
+  const [offlineError, setOfflineError] = useState<string | null>(null);
 
   const stats = useMemo(() => {
     const cards = Object.values(progress.cards);
@@ -31,6 +37,32 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
     void now;
     return { learned: cards.length, mastered: cards.filter(isMastered).length, reviews: r, accuracy: r ? Math.round((c / r) * 100) : 0, minutes: Math.round(t / 60), forecast };
   }, [progress]);
+
+  useEffect(() => {
+    let active = true;
+    void readOfflineCacheStatus().then((status) => {
+      if (active) setOfflineStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const prepareOffline = async () => {
+    setOfflineBusy(true);
+    setOfflineError(null);
+    try {
+      const status = await cacheOfflinePack();
+      setOfflineStatus(status);
+      toast("离线包已准备好，断网后仍可继续学习。", "ok");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setOfflineError(message);
+      toast("离线缓存失败：" + message, "warn");
+    } finally {
+      setOfflineBusy(false);
+    }
+  };
 
   const set = (patch: Partial<Settings>) => store.settings(patch);
   const download = () => {
@@ -166,27 +198,70 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
           <Toggle label="开屏动画（每天一次）" on={settings.splash} set={(v) => set({ splash: v })} />
           <Toggle label="复习时加入拼写题" on={settings.spell} set={(v) => set({ spell: v })} />
           {privateAvailable && (
-            <Field label="词库" hint="红宝书样板与学习记录仅保存在本机，不会被打包发布。">
-              <div className="segmented">
-                <button className={settings.dataset === "open" ? "is-on" : ""} onClick={() => set({ dataset: "open" })}>
-                  开放图鉴
-                </button>
-                <button className={settings.dataset === "private" ? "is-on" : ""} onClick={() => set({ dataset: "private" })}>
-                  红宝书 100 词样板
-                </button>
-              </div>
+            <Field label="当前词库" hint="线上仅开放经过核验的 100 词样板；其他扩充词暂未开放。">
+              <p className="muted">2027 红宝书 · 100 词样板</p>
             </Field>
           )}
-          <Field label="图片 QA 审核" hint="逐张过目扩充批次的场景图，标记合格或退回；结果同步到本地管线，供人工语义 QA 使用。">
-            <a className="btn btn-ghost" href="#/qa">
-              进入审核台
-            </a>
-          </Field>
+          {import.meta.env.DEV && (
+            <Field label="图片 QA 审核" hint="逐张过目扩充批次的场景图，标记合格或退回；结果同步到本地管线，供人工语义 QA 使用。">
+              <a className="btn btn-ghost" href="#/qa">
+                进入审核台
+              </a>
+            </Field>
+          )}
+        </section>
+
+        <section className="panel">
+          <h3 className="eyebrow">离线缓存 · 手机 / 平板</h3>
+          <p className="muted">
+            {offlineStatus
+              ? offlineStatus.ready
+                ? "离线包已就绪 · 核心资源 " + offlineStatus.cached + "/" + offlineStatus.total
+                : "离线缓存 " + offlineStatus.cached + "/" + offlineStatus.total + " · 建议下载完整离线包"
+              : "正在检查离线缓存…"}
+          </p>
+          <div className="data-actions">
+            <button
+              className="btn btn-primary"
+              onClick={() => void prepareOffline()}
+              disabled={offlineBusy || !offlineStatus?.supported}
+            >
+              <Download size={18} />
+              {offlineBusy ? "正在缓存…" : offlineStatus?.ready ? "检查并更新离线包" : "下载离线包"}
+            </button>
+          </div>
+          <p className="muted">
+            离线包包含当前线上开放的 100 词样板、词库目录、100 张插画和 200 条英美发音，资源包约 6.5 MB。首次缓存完成后，断网仍可浏览、学习和修改本机进度。
+          </p>
+          <p className="muted">
+            手机安装：Android Chrome 菜单 → 安装应用；iPhone / iPad Safari 分享 → 添加到主屏幕。网站和安装版使用同一地址，登录同一个 Google 或 X 账号后会自动合并学习进度。
+          </p>
+          {offlineError && <p className="warn-text">{offlineError}</p>}
+        </section>
+
+        <section className="panel">
+          <h3 className="eyebrow">账号与跨设备同步</h3>
+          <p className="muted">{cloud.message}</p>
+          {cloud.user ? (
+            <div className="data-actions">
+              <button className="btn btn-primary" onClick={() => void syncNow()} disabled={cloud.status === "syncing"}>
+                {cloud.status === "syncing" ? "正在同步…" : "立即同步"}
+              </button>
+              <button className="btn btn-ghost" onClick={() => void signOut()}>
+                退出登录
+              </button>
+            </div>
+          ) : (
+            <button className="btn btn-primary" onClick={() => void signIn()} disabled={!cloud.ready || cloud.status === "checking"}>
+              {cloud.status === "checking" ? "正在检查账号…" : "登录并开启跨设备同步"}
+            </button>
+          )}
+          <p className="muted">登录后，FSRS 记忆卡、收藏、学习统计和设置会在同一账号的设备间合并。试用版最多开放 30 个账号；退出登录不会删除本地记录。</p>
         </section>
 
         <section className="panel">
           <h3 className="eyebrow">数据</h3>
-          <p className="muted">进度只存在这台设备的浏览器里：没有账号，没有服务器。换设备时，导出备份再导入即可。</p>
+          <p className="muted">本地记录始终优先保留。可导出 JSON 备份；登录后还可通过云端账号在电脑、手机和平板间同步。</p>
           {saveError && <p className="warn-text">浏览器拒绝保存（可能是隐私模式或空间已满）。请尽快导出备份。</p>}
           <div className="data-actions">
             <button className="btn btn-ghost" onClick={download}>

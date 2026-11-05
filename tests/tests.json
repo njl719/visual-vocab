@@ -1,0 +1,102 @@
+[
+  {
+    "name": "Open an illustrated Redbook sample word",
+    "sanity": true,
+    "viewport": "desktop",
+    "covers": [
+      "full second-screen learning interface",
+      "100-word Redbook sample",
+      "search and word detail",
+      "illustration and UK/US pronunciation"
+    ],
+    "description": "Verifies the restored full learning interface opens a real entry from the approved 100-word Redbook sample with its visual and pronunciation resources.",
+    "steps": [
+      "Open the vocabulary home screen",
+      "Confirm the four main navigation items 今日, 图鉴, 练习, 我的 are visible",
+      "Open 图鉴 and search for 'artifact'",
+      "Open the artifact word card"
+    ],
+    "expected": "The app shows the 100-word sample, and the artifact card displays its Chinese meaning, original illustration, and working UK and US pronunciation controls."
+  },
+  {
+    "name": "Retain FSRS learning progress after refresh",
+    "viewport": "desktop",
+    "covers": [
+      "FSRS scheduling",
+      "learning-session progress",
+      "local-first persistence",
+      "bookmark and review state"
+    ],
+    "description": "Verifies a completed learning interaction updates the learner's FSRS state and survives a browser refresh.",
+    "steps": [
+      "Open 今日 and start today's learning journey",
+      "Complete the first word's introduction and first quiz interaction",
+      "Open 我的 and confirm the learned-word or review statistics changed",
+      "Refresh the browser and revisit 我的"
+    ],
+    "expected": "The completed learning state and updated statistics remain visible after refresh, without resetting the FSRS schedule."
+  },
+  {
+    "name": "Sign in with Google or X and synchronize learning state",
+    "viewport": "desktop",
+    "covers": [
+      "AppDeploy authentication",
+      "visible header login entry",
+      "Google OAuth provider",
+      "X OAuth provider",
+      "email fallback",
+      "30-account trial admission",
+      "cloud progress save",
+      "cross-device restore",
+      "revision conflict reconciliation"
+    ],
+    "description": "Verifies the configured Google and X login options lead to the same AppDeploy account identity across devices and synchronize learning progress.",
+    "steps": [
+      "Open the vocabulary home screen and click the visible 登录 entry in the top header",
+      "Confirm Google, X and email sign-in options are shown",
+      "Sign in with one provider and wait for the account status to show cloud synchronization",
+      "Bookmark artifact and complete one learning interaction",
+      "Open the installed mobile PWA on a second device using the same provider account"
+    ],
+    "expected": "The mobile PWA restores the same bookmark and learning progress under the same provider identity, and the account remains isolated from other users."
+  },
+  {
+    "name": "Keep the 100-word sample usable offline and sync after reconnect",
+    "viewport": "mobile",
+    "covers": [
+      "PWA installation",
+      "offline app shell",
+      "explicit offline pack download",
+      "cached 100-word catalog and media",
+      "offline local progress",
+      "automatic sync retry after reconnect"
+    ],
+    "description": "Verifies the installable mobile PWA caches the complete approved sample, keeps local learning available offline, and merges changes after connectivity returns.",
+    "steps": [
+      "Open 我的 and click 下载离线包",
+      "Wait until the offline cache status shows all core resources ready",
+      "Open 图鉴 and open the artifact word card",
+      "Switch the device to offline mode",
+      "Mark artifact as learned and bookmark it",
+      "Reconnect to the network and wait for automatic cloud synchronization",
+      "Confirm the account status reports that the changes are synchronized"
+    ],
+    "expected": "The app shell, 100-word catalog, illustrations and UK/US audio remain available offline; the learning change is preserved locally and automatically synchronized after reconnect."
+  },
+  {
+    "name": "Do not expose words outside the approved 100-word sample",
+    "viewport": "mobile",
+    "covers": [
+      "sample-scope boundary",
+      "no accidental full-catalog publication",
+      "unavailable-word search state"
+    ],
+    "description": "Verifies the production vocabulary is restricted to the approved sample rather than exposing the private expansion list or the full open atlas.",
+    "steps": [
+      "Open 图鉴 and confirm the displayed total is 100",
+      "Search for 'artifact' and confirm the word is available",
+      "Search for 'abandon', which is not in this approved sample"
+    ],
+    "expected": "The catalog remains exactly 100 words; artifact is available, abandon is not returned, and no private expansion batch is exposed."
+  }
+]
