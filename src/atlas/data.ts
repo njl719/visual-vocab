@@ -1,6 +1,6 @@
 import type { Atlas, Entry, IndexRow, WordRef } from "./types";
 import { MEDIA } from "./types";
-import { expansionToWords, type ExpansionBatch } from "./expansion";
+import { loadMediaPack, mediaUrl } from "../lib/media";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const url = (p: string) => `${BASE}/atlas/${p}`;
@@ -87,109 +87,165 @@ export async function loadOpenAtlas(): Promise<Atlas> {
   };
 }
 
-/** Rows from the legacy private catalog served only by the local dev server. */
-interface PrivateWord {
+interface RedbookWord {
   id: string;
   seq: number;
   word: string;
+  pos: string;
   meaning: string;
-  phonetic: string;
+  ipa_uk: string;
+  ipa_us: string;
   sentence: string;
   translation: string;
   hint: string;
-  image?: string | null;
-  uk?: string | null;
-  us?: string | null;
-  sentenceAudio?: string | null;
+  cefr: number;
+  topic: number;
 }
 
-export async function loadPrivateAtlas(open: Atlas | null): Promise<Atlas | null> {
-  let res: Response;
-  try {
-    res = await fetch("/local/catalog.json", { cache: "no-store" });
-  } catch {
-    return null;
+interface RedbookCatalog {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  count: number;
+  examples: number;
+  illustrated: number;
+  topics: [string, string][];
+  cefr: string[];
+  words: RedbookWord[];
+}
+
+/** 学习词库：100 词样板 + 命中层扩充词（design_source 非 fallback）。
+ *  2026-11-04 用户仲裁「命中层直接开放」；扩充词图片/发音走中间件 URL。 */
+export async function loadPrivateAtlas(): Promise<Atlas> {
+  const base = import.meta.env.BASE_URL;
+  const [response] = await Promise.all([
+    fetch(base + "redbook/catalog.json", { cache: "no-cache" }),
+    loadMediaPack(),
+  ]);
+  if (!response.ok) throw new Error("红宝书样板加载失败（" + response.status + "）");
+  const catalog = (await response.json()) as RedbookCatalog;
+  if (catalog.schemaVersion !== 1 || catalog.id !== "redbook-2027-sample-100" || catalog.words.length < 100) {
+    throw new Error("线上词库不是经过核验的样板。");
   }
-  if (!res.ok || !(res.headers.get("content-type") || "").includes("json")) return null;
-  const cat = (await res.json()) as { id: string; name: string; words: PrivateWord[] };
-  // 通过人工 QA 的扩充批次（default_learning_enabled=true）并入学习词库；
-  // 未通过的批次不出现在每日新词中。进度按稳定 ID 延续，不重置历史。
-  let expansion: { ref: WordRef; entry: Entry }[] = [];
-  try {
-    const qaRes = await fetch("/local/qa-expansion/index.json", { cache: "no-store" });
-    if (qaRes.ok && (qaRes.headers.get("content-type") || "").includes("json")) {
-      const qa = (await qaRes.json()) as { batches: ExpansionBatch[] };
-      expansion = expansionToWords(qa.batches ?? []);
-    }
-  } catch {
-    expansion = [];
-  }
+
   const entries = new Map<string, Entry>();
-  const twins = new Map(open?.words.map((o) => [o.word.toLowerCase(), o]) ?? []);
-  const words: WordRef[] = cat.words.map((w, order) => {
-    const twin = twins.get(w.word.toLowerCase());
-    const pos = (w.meaning.match(/·\s*([a-z]+\.)\s*$/) || [])[1] || "";
-    const zh = w.meaning.replace(/\s*·\s*[a-z]+\.\s*$/, "");
-    entries.set(w.id, {
-      id: w.id,
-      w: w.word,
-      uk: w.phonetic,
-      us: "",
-      senses: [{ pos, zh, en: "" }],
-      ex: w.sentence ? [{ en: w.sentence, zh: w.translation }] : [],
+  const seen = new Set<string>();
+  const words: WordRef[] = catalog.words.map((word, order) => {
+    if (!word.id || !word.word || seen.has(word.id)) throw new Error("样板词条 ID 缺失或重复。");
+    seen.add(word.id);
+    const image = mediaUrl("redbook/images/" + String(word.seq).padStart(3, "0") + ".svg");
+    const uk = mediaUrl("redbook/audio/" + word.seq + "-uk.mp3");
+    const us = mediaUrl("redbook/audio/" + word.seq + "-us.mp3");
+    if (!image || !uk || !us) throw new Error("词条 " + word.word + " 的插画或发音资源不完整。");
+
+    const media = MEDIA.img | MEDIA.uk | MEDIA.us;
+    const topicName = catalog.topics[word.topic]?.[0] ?? "thinking";
+    entries.set(word.id, {
+      id: word.id,
+      w: word.word,
+      uk: word.ipa_uk,
+      us: word.ipa_us,
+      senses: [{ pos: word.pos, zh: word.meaning, en: "" }],
+      ex: word.sentence ? [{ en: word.sentence, zh: word.translation }] : [],
       col: [],
       fam: [],
       syn: [],
       ant: [],
-      tip: w.hint,
-      cefr: twin ? (open?.cefr[twin.cefr] ?? "B1") : "B1",
-      topic: twin ? (open?.topics[twin.topic]?.[0] ?? "thinking") : "thinking",
-      m: (w.image ? MEDIA.img : 0) | (w.uk ? MEDIA.uk : 0) | (w.us ? MEDIA.us : 0) | (w.sentenceAudio ? MEDIA.ex : 0),
-      media: { img: w.image, uk: w.uk, us: w.us, ex: w.sentenceAudio },
+      tip: word.hint,
+      cefr: catalog.cefr[word.cefr] ?? "B1",
+      topic: topicName,
+      m: media,
+      media: { img: image, uk, us },
     });
     return {
-      id: w.id,
-      word: w.word,
-      zh: `${pos} ${zh}`.trim(),
-      ipa: w.phonetic,
-      cefr: twin?.cefr ?? 2,
-      topic: twin?.topic ?? 16,
-      media: entries.get(w.id)!.m,
+      id: word.id,
+      word: word.word,
+      zh: (word.pos + " " + word.meaning).trim(),
+      ipa: word.ipa_uk || word.ipa_us,
+      cefr: word.cefr,
+      topic: word.topic,
+      media,
       order,
     };
   });
-  const byId = new Map(words.map((w) => [w.id, w]));
-  // 扩充词条按稳定 ID 并入：跳过与样板重复的词头，进度不重置。
-  let expansionAdded = 0;
-  const seenWords = new Set(words.map((w) => w.word.toLowerCase()));
-  for (const { ref, entry } of expansion) {
-    if (byId.has(ref.id) || seenWords.has(ref.word.toLowerCase())) continue;
-    ref.order = words.length;
-    words.push(ref);
-    entries.set(entry.id, entry);
-    byId.set(ref.id, ref);
-    seenWords.add(ref.word.toLowerCase());
-    expansionAdded += 1;
+
+  const byId = new Map(words.map((word) => [word.id, word]));
+
+  // 命中层扩充词（design_source 非 fallback_template）自动并入学习词库。
+  // 图片/发音走中间件 URL（/local/qa-expansion/… 与 /local/audio/…）。
+  try {
+    const qaRes = await fetch("/local/qa-expansion/index.json", { cache: "no-cache" });
+    if (qaRes.ok) {
+      const qa = (await qaRes.json()) as {
+        batches: { batch: string; items: { id: string; headword?: string; pos?: string; target_sense?: string; memory_cue?: string; image?: string | null; uk?: string | null; us?: string | null; design_source?: string }[] }[];
+      };
+      const seenWords = new Set(words.map((w) => w.word.toLowerCase()));
+      for (const b of qa.batches ?? []) {
+        for (const it of b.items ?? []) {
+          if (!it.id || !it.headword) continue;
+          const ds = it.design_source ?? "";
+          if (!ds || ds.startsWith("fallback_template")) continue;
+          if (byId.has(it.id) || seenWords.has(it.headword.toLowerCase())) continue;
+          seenWords.add(it.headword.toLowerCase());
+          const image = it.image ?? null;
+          const uk = it.uk ?? null;
+          const us = it.us ?? null;
+          const m = (image ? MEDIA.img : 0) | (uk ? MEDIA.uk : 0) | (us ? MEDIA.us : 0);
+          const pos = (it.pos ?? "").trim();
+          const zh = (it.target_sense ?? "").trim();
+          entries.set(it.id, {
+            id: it.id,
+            w: it.headword,
+            uk: "",
+            us: "",
+            senses: [{ pos, zh, en: "" }],
+            ex: [],
+            col: [],
+            fam: [],
+            syn: [],
+            ant: [],
+            tip: it.memory_cue ?? "",
+            cefr: "B1",
+            topic: "thinking",
+            m,
+            media: { img: image, uk, us },
+          });
+          words.push({
+            id: it.id,
+            word: it.headword,
+            zh: `${pos} ${zh}`.trim(),
+            ipa: "",
+            cefr: 2,
+            topic: 16,
+            media: m,
+            order: words.length,
+          });
+          byId.set(it.id, words[words.length - 1]);
+        }
+      }
+    }
+  } catch {
+    // 扩充词加载失败不阻塞样板
   }
-  const pick = (ref: WordRef | Entry) => entries.get(ref.id)?.media;
+
   return {
-    id: cat.id,
-    name: expansionAdded ? `${cat.name} · 扩充 ${expansionAdded} 词` : cat.name,
+    id: catalog.id,
+    name: words.length > 100 ? catalog.name + " · 扩充 " + (words.length - 100) + " 词" : catalog.name,
     kind: "private",
     count: words.length,
-    examples: [...entries.values()].reduce((n, e) => n + e.ex.length, 0),
-    illustrated: words.filter((w) => w.media & MEDIA.img).length,
-    topics: open?.topics ?? [["thinking", "综合"]],
-    cefr: open?.cefr ?? ["A1", "A2", "B1", "B2", "C1", "C2"],
+    examples: words.reduce((total, word) => total + (entries.get(word.id)?.ex.length ?? 0), 0),
+    illustrated: words.filter((word) => word.media & MEDIA.img).length,
+    topics: catalog.topics,
+    cefr: catalog.cefr,
     words,
     byId,
     peek: (id) => entries.get(id),
     entry: async (id) => {
-      const e = entries.get(id);
-      if (!e) throw new Error(`没有找到词条 ${id}`);
-      return e;
+      const entry = entries.get(id);
+      if (!entry) throw new Error("没有找到词条 " + id);
+      return entry;
     },
-    img: (ref) => pick(ref)?.img ?? null,
-    audio: (ref, kind) => pick(ref)?.[kind] ?? null,
+    img: (ref) => entries.get(ref.id)?.media?.img ?? null,
+    audio: (ref, kind) => entries.get(ref.id)?.media?.[kind] ?? null,
   };
 }
