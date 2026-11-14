@@ -15,3 +15,8 @@ public/redbook/
 public/resources/icon-*.png
 .zcode/
 appdeploy.auth-login.json
+# Signing material must stay outside Git.
+*.keystore
+*.jks
+*.p12
+*.pfx

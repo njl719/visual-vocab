@@ -1,64 +1,103 @@
-# START HERE · 词光 Visual Vocab 速览
+# START HERE · 词光 Visual Vocab 项目入口
 
-> 一句话：**2027 考研红宝书 6,529 词的看图记词应用**。全库 SVG 场景图已生成；当前正在按词义逐批审核、重绘和构建可回退候选包。
+更新时间：2026-11-14（+08）
 
-## 我现在就能做的三件事
+## 一句话状态
 
-| 想做什么 | 怎么做 |
+词光是一套面向考研英语学习的视觉词汇应用：游客体验 100 词；通过登录和既有名额检查后，线上受保护接口可加载完整 6,529 词。项目保留 Word Atlas 开放数据与学习基础，但 Redbook 原始 APKG、完整派生词库和私有生成资产不进入 Git。
+
+## 当前可信状态
+
+- **本机项目**：`C:\Users\南金林\Desktop\Visual Vocab`，机器 `LAPTOP-SD9M89R4`，分支 `visual-vocab`。
+- **GitHub**：目标为 `njl719/visual-vocab` 私有仓库；发布前必须保留 `upstream=https://github.com/designfuchen/word-atlas.git`，只向新建的 `origin` 推送。
+- **线上应用**：<https://app-khmhom.v2.appdeploy.ai/>；当前记录快照 `v10 / 1794311245129`。
+- **词库访问**：游客为 100 词样板；登录后先通过现有 30 个账号名额门槛，再从受保护接口按 250 词/块、27 块加载 6,529 词。未登录或无名额时回退到样板。
+- **用户验收**：2026-11-10 用户截图确认登录首页显示 6,529 词。跨设备同步的完整双设备验收仍未完成。
+- **Android APK**：`public/resources/VisualVocab-1.0.0.apk`；包名 `com.njl.visualvocab`；版本 `1.0.0`；SHA-256 `486b6fb48efdcee699a9e3cc1f3f03bdc45b7d75b0ad37c94018391746403459`。签名、对齐及线上下载回读已验证；真机安装尚未验证。
+- **内容权利**：Redbook/APKG 衍生内容没有覆盖再分发的书面许可。不得上传完整词库、扩大账号分发或邀请新账号。
+- **图片状态**：100 张样板图 + 636 张通过语义审核的 GitHub 图片，共 736 张当前可用；其他待审、HOLD 或未匹配候选不得算作正式资源。
+
+## 每次接续先读
+
+1. [最新可信交接](docs/handoffs/HANDOFF_LATEST.md)
+2. [活动日志](docs/handoffs/ACTIVITY_LOG.md)
+3. [最近 Android 交付与 QA](docs/handoffs/2026-11-10-95-final-android-delivery-and-qa.md)
+4. [完整词库登录路径与权利审计](docs/handoffs/2026-11-10-94-appdeploy-full-catalog-login-and-release-audit.md)
+5. [AppDeploy v10 与权利门禁](docs/handoffs/2026-11-10-93-appdeploy-v10-full-catalog-state-and-rights-gate.md)
+6. [完整 Redbook 本地目录集成](docs/handoffs/2026-11-10-91-full-redbook-local-catalog-integration.md)
+7. [Batch56 验收与 Batch57 入口](docs/handoffs/2026-11-10-90-batch56-recovery-and-batch57-entry.md)
+
+历史 01–95 阶段报告保存在 `docs/handoffs/`，不要覆盖或删除。
+
+## 本机开发
+
+### 环境
+
+- Node.js 20+（当前主机 Node.js 22）
+- npm
+- Python 3.10+
+
+### 通用源码验证
+
+```powershell
+npm.cmd ci
+npm.cmd test
+npm.cmd run build
+npm.cmd run check:atlas
+```
+
+### Redbook 本机学习预览
+
+本机开发路径依赖未纳入 Git 的授权私有文件：`.local/redbook-2027/app-catalog-6529.json`，以及相应本地媒体映射。确认私有数据存在后运行：
+
+```powershell
+npm.cmd run dev
+```
+
+打开 `http://localhost:5188`。干净克隆不包含私有 Redbook 样板与完整目录，因此不能仅凭 `npm ci` 就启动完整 Redbook 学习流程。不得把 `.local/` 或 `public/redbook/` 复制进 Git。
+
+### 本机私有检查
+
+```powershell
+npm.cmd run check:redbook-schema
+python -m unittest discover -s tests -v
+```
+
+这两类检查依赖本机私有样板、场景图或审核资产；在没有这些文件的干净克隆中不应假定可运行。Python 测试中的 14 个历史内容断言已按明确 skip 原因跳过，不能将 skip 计作通过的语义验收。
+
+## 目录导航
+
+| 路径 | 用途 |
 | --- | --- |
-| 📚 学单词 | 终端 `npm run dev` → 打开 http://localhost:5188 → 每天 10 个新词 + 复习（六种题型，进度存本机） |
-| 🖼️ 审图片 | 应用里「我的」→ 图片 QA 审核；注意应用 QA 与项目侧人工语义审查是两道不同的门 |
-| 📱 当 APP 用 | `npm run preview` → 手机同 Wi-Fi 打开局域网地址 → 添加到主屏幕 |
+| `src/` | 应用 UI、学习流程、词库加载、云同步 |
+| `public/atlas/` | 开放 Word Atlas 数据与媒体 |
+| `data/` | 开放词库导出与 Redbook Schema 模板 |
+| `scripts/` | 词库构建、校验、视觉扩充和 QA 工具 |
+| `tests/` | TypeScript / Python 测试 |
+| `docs/` | 数据格式、学习模型、内容流水线、部署和权利审计 |
+| `docs/handoffs/` | 历史交接、最新可信状态与活动日志 |
+| `.local/` | 私有原始资料、派生词库、场景设计、审核证据；Git 忽略 |
 
-## 当前状态（2026-11-05）
+## 当前未完成事项
 
-- **学习应用**：沿用 11-04 已记录的可用基线；本轮没有修改应用源代码，也没有重新跑完整端到端 UI 回归。
-- **发音**：此前记录为 6,527/6,529 词已映射英美双口音；本轮未改音频映射。
-- **视觉扩充**：6,529/6,529 张 SVG 已生成。项目侧人工精确图片审核正式账本为 198/6,529；当前 Batch 21 另有 3 词完成来源/义项核验，尚未并入最终人工审核账本。
-- **最新候选包**：v19 累计 72 张替代图（v18 的 63 张 + Batch 20 新增 9 张），已完成 ZIP/哈希/分辨率/重复性检查，**默认关闭，尚未激活**。
-- **Batch 20**：10 个当前 SVG 全部重新核对；9 个新图通过视觉审核，circumstance 保留原图。联系表和质量报告见交接 31。
-- **Batch 21**：force、literally、simply 的当前 SVG、APKG note ID、目标义项与原始例句已核验；对应目标义项在 APKG 的真题命中数分别为 0、1、32（force 的“武力；暴力”是有效词典义项，但不是本语料中的高频考点义项）。旧审核文字中的过期画面描述已纠正。`simply` 新提示词已按红宝书例句 “more than simply having a good idea” 修订。Adobe Firefly 配额尚未恢复；本轮额外两次 ImageGen 仍误生成项目看板，均拒绝导入。候选图仍为 0/3，详见交接 33。
-- **Batch 22 来源预审**：vice、form、evil、spite 的 4 个 APKG note ID 已只读核验；当前 SVG 哈希均匹配 scene manifest，但历史队列中的 vice/form/evil 三个哈希已过期。目标义项命中数为 0、29、0、0（不能与词条总频次混淆）。已准备提议提示词与方案，但 Batch 22 尚未激活，严格排在 Batch 21 完成之后，详见交接 34。
-- **内容提案待复核**（扩充管线侧执行）：
-  1. `.local/visual-expansion/meaning-review-queue.proposals.json` — 45 词缺义项释义（含 7 处词性纠错）
-  2. `.local/visual-expansion/qa-triage/collision-fixes-proposal.json` — 23 簇 81 词构图区分（slug 已校验）
-  3. `.local/visual-expansion/content-anomaly-proposals.json` — 4 条内容异常根因与处置
+1. 在用户 Android 真机上安装 APK，验收启动、登录和离线体验。
+2. 通过真实登录会话在两台设备间完成一次学习进度同步与恢复验收。
+3. 继续图片来源审核：Batch56 已验收，Batch57 从 Redbook 顺序 5601–5700 开始；先按交接 90/88 做来源、许可和语义预检，不直接激活候选图。
+4. 在取得书面再分发许可前，维持完整 Redbook 词库的受限访问边界。
 
-## 下一步
+## 许可与安全
 
-- [ ] Firefly 配额重置后（预计 2026-11-06 08:00 新加坡时间）继续 Batch 21：使用与 Batch 20 风格统一的 v3 提示词，一词一图，逐张预览审核后才转换为 WebP。
-- [ ] Batch 21 全部通过后更新主审核账本、构建累计 v20 候选包并做哈希/分辨率/重复性检查。
-- [ ] 之后按冻结顺序继续 Batch 22、23、24、26；每批都做独立视觉审核、哈希检查和 Markdown 交接。
-- [ ] 候选图未经明确批准不得激活；保留原 SVG 回退。
-- [ ] GitHub 远端当前为 `designfuchen/word-atlas`，本机分支为 `visual-vocab`。已连接的 `njl719` 账号对该仓库只有读取权限（push=false），不要尝试推送或覆盖远端。
-- [ ] 保留当前工作树中既有的未提交改动，不执行 reset/clean。
+- 应用代码遵循 [MIT](LICENSE)。
+- Word Atlas 开放内容授权和署名要求见 [CONTENT_LICENSE.md](CONTENT_LICENSE.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- Redbook APKG、完整派生词库、源例句/音频和私有图像资产不在 GitHub 发布范围内。
+- 不提交 `appdeploy.auth-login.json`、`.env`、`.local/`、`output/`、签名密钥或任何令牌。
+- GitHub Pages workflow 当前不存在；完整线上应用依赖 AppDeploy 受保护 API，不能把静态 `dist/` 构建等同于完整生产部署。
 
-## 最新交接与路线
+## 相关文档
 
-- **最新交接**：`docs/handoffs/2026-11-05-35-batch21-image-qa-gate.md`
-- **Batch 21 来源证据**：`.local/image-audit/generated/20261105/batch21-source-revalidation.json`
-- **Batch 21 原图联系表**：`.local/image-audit/generated/20261105/batch21-source-contact-sheet.png`
-- **Batch 21 新图提示词**：`.local/image-audit/generated/20261105/batch21-image-prompts-v3.json`（v2 保留作审计，不再用于生成）
-- **Batch 21 设计计划**：`.local/image-audit/generated/20261105/batch21-image-plan-v3.md`
-- **Batch 21 APKG 例句/词频审计**：`.local/image-audit/generated/20261105/batch21-apkg-example-review-v1.md`
-- **Batch 21 候选图工作区**：`.local/image-audit/generated/20261105/batch21-candidates/README.md`
-- **Batch 21 自动图像审计**：`.local/image-audit/generated/20261105/batch21-candidates/audit_batch21_candidate_assets.py`
-- **Batch 21 技术审计结果**：`.local/image-audit/generated/20261105/batch21-candidates/previews/batch21-technical-audit-v1.md`
-- **Batch 21 人工审核表**：`.local/image-audit/generated/20261105/batch21-candidates/manual-visual-review-v1.json`
-- **Batch 21 审核后转换脚本**：`.local/image-audit/generated/20261105/batch21-candidates/convert_only_visually_approved_batch21.py`
-- **Batch 21 QA Gate 验证脚本**：`.local/image-audit/generated/20261105/batch21-candidates/verify_batch21_qa_gate.py`
-- **Batch 22 来源/词频预审**：`.local/image-audit/generated/20261105/batch22-source-preflight-v1.md`
-- **Batch 22 机器可读预审状态**：`.local/image-audit/generated/20261105/batch22-preflight-status-v1.json`
-- **Batch 22 提议提示词（未激活）**：`.local/image-audit/generated/20261105/batch22-image-prompts-proposed-v1.json`
-- **Batch 22 提议设计计划（未激活）**：`.local/image-audit/generated/20261105/batch22-image-plan-proposed-v1.md`
-- **Batch 22 预审验证脚本**：`.local/image-audit/generated/20261105/verify_batch22_preflight.py`
-- **ImageGen 拒绝记录**：`.local/image-audit/generated/20261105/batch21-imagegen-rejected-attempts-v1.json`
-- **v19 图片质量报告**：`.local/image-audit/generated/20261105/priority-replacements-v19-candidates/batch20-image-quality-report-v3.md`
-- **v19 构建报告**：`.local/image-audit/generated/20261105/priority-replacements-v19-merge-20261105/PACK_BUILD_REPORT.json`
-- **交接史**：`docs/handoffs/` — 每阶段的改动、证据、遗留与下一步
-- **可行性/路线图**：`docs/feasibility-and-roadmap.md`
-- **扩充方案**：`docs/visual-expansion-plan.md`
-- **词表来源审计**：`docs/WORDLIST_AUDIT.md`
-- **学习模型/题型**：`docs/learning-model.md`
-
-隐私边界：红宝书衍生数据只在 `.local/`（Git 忽略）；候选图包和审计证据不等于已授权发布或启用。
+- [项目总览](docs/PROJECT_OVERVIEW.md)
+- [部署说明](docs/deployment.md)
+- [学习模型](docs/learning-model.md)
+- [词库格式](docs/dataset.md)
+- [内容流水线](docs/pipeline.md)
+- [Redbook 来源审计](docs/WORDLIST_AUDIT.md)

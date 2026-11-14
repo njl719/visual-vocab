@@ -365,7 +365,9 @@ export async function signOut(): Promise<void> {
     await auth.signOut();
     stopWatching();
     window.clearTimeout(saveTimer);
-    publish({ ready: true, user: null, status: "local", message: "已退出云端账号。本地学习记录仍保留在这台设备。" });
+    // Reload so the in-memory full catalogue is replaced by the public 100-word sample.
+    // The full IndexedDB cache remains inaccessible until the next account passes /api/join.
+    window.location.reload();
   } catch (error) {
     publish({ status: "error", message: "退出登录失败：" + messageOf(error).slice(0, 140) });
   }

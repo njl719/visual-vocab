@@ -1,7 +1,8 @@
 import { BookOpen, ChevronLeft, ChevronRight, Compass, Github, Keyboard, Moon, Search, Sun, User } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { auth } from "@appdeploy/client";
 import { AtlasContext, useAtlas, useEntry } from "./atlas/context";
-import { loadPrivateAtlas } from "./atlas/data";
+import { FullCatalogAuthRequiredError, FullCatalogCapacityError, loadFullRedbookAtlas, loadPrivateAtlas } from "./atlas/data";
 import { ensureOfflineWorker } from "./lib/offline";
 import type { Atlas } from "./atlas/types";
 import { REPO_URL } from "./config";
@@ -46,7 +47,6 @@ function useTheme() {
 
 export default function App() {
   const [atlas, setAtlas] = useState<Atlas | null>(null);
-  const [priv, setPriv] = useState<Atlas | null>(null);
   const [error, setError] = useState<string | null>(null);
   useTheme();
 
@@ -55,17 +55,29 @@ export default function App() {
     void (async () => {
       try {
         await ensureOfflineWorker();
-        const sample = await loadPrivateAtlas();
+        const user = import.meta.env.DEV ? null : await auth.getUser();
+        let selected: Atlas;
+        try {
+          selected = await loadFullRedbookAtlas(!!user);
+        } catch (loadError) {
+          if (
+            !(loadError instanceof FullCatalogAuthRequiredError) &&
+            !(loadError instanceof FullCatalogCapacityError)
+          ) throw loadError;
+          selected = await loadPrivateAtlas();
+        }
         if (!alive) return;
-        setPriv(sample);
         if (store.get().settings.dataset !== "private") {
           store.settings({ dataset: "private" });
         }
-        store.useDataset(sample.id);
-        void startCloudSync(sample.id);
-        setAtlas(sample);
-      } catch {
-        if (alive) setError("红宝书 100 词样板加载失败：请检查媒体资源包是否完整后重新加载。");
+        // Full and 100-word sample deliberately share the stable dataset ID:
+        // existing card IDs and cloud progress therefore carry forward unchanged.
+        store.useDataset(selected.id);
+        void startCloudSync(selected.id);
+        setAtlas(selected);
+      } catch (bootError) {
+        const message = bootError instanceof Error ? bootError.message : "未知错误";
+        if (alive) setError("词库加载失败：" + message);
       }
     })();
     return () => {
@@ -92,12 +104,12 @@ export default function App() {
     );
   return (
     <AtlasContext.Provider value={atlas}>
-      <Shell privateAvailable={!!priv} />
+      <Shell />
     </AtlasContext.Provider>
   );
 }
 
-function Shell({ privateAvailable }: { privateAvailable: boolean }) {
+function Shell() {
   const { route, word } = useLocation();
   const onboarded = useStore((s) => s.settings.onboarded);
   const theme = useStore((s) => s.settings.theme);
@@ -166,10 +178,10 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
                 type="button"
                 onClick={() => void signIn()}
                 disabled={!cloud.ready}
-                aria-label="登录并开启跨设备同步"
+                aria-label={import.meta.env.DEV ? "登录并同步学习进度" : "登录并解锁完整 6,529 词词库"}
               >
                 <User size={16} />
-                <span>{cloud.ready ? "登录" : "检查账号…"}</span>
+                <span>{cloud.ready ? (import.meta.env.DEV ? "登录同步进度" : "登录解锁全词库") : "检查账号…"}</span>
               </button>
             )}
           </div>
@@ -181,7 +193,7 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
         {route.page === "atlas" && <AtlasPage route={route} />}
         {route.page === "learn" && <Learn />}
         {route.page === "practice" && <Practice />}
-        {route.page === "me" && <Me privateAvailable={privateAvailable} />}
+        {route.page === "me" && <Me />}
         {route.page === "about" && <About />}
         {route.page === "qa" && import.meta.env.DEV && <QaReview />}
       </main>
@@ -190,7 +202,7 @@ function Shell({ privateAvailable }: { privateAvailable: boolean }) {
         <footer className="footer">
           <Logo compact />
           <p>
-            一词一画，牢记考研词汇 · 免费开源 ·{" "}
+            按红宝书顺序学习 · 项目源码 ·{" "}
             <a href={REPO_URL} target="_blank" rel="noreferrer">
               GitHub
             </a>{" "}

@@ -1,24 +1,5 @@
 [
   {
-    "name": "Open an illustrated Redbook sample word",
-    "sanity": true,
-    "viewport": "desktop",
-    "covers": [
-      "full second-screen learning interface",
-      "100-word Redbook sample",
-      "search and word detail",
-      "illustration and UK/US pronunciation"
-    ],
-    "description": "Verifies the restored full learning interface opens a real entry from the approved 100-word Redbook sample with its visual and pronunciation resources.",
-    "steps": [
-      "Open the vocabulary home screen",
-      "Confirm the four main navigation items 今日, 图鉴, 练习, 我的 are visible",
-      "Open 图鉴 and search for 'artifact'",
-      "Open the artifact word card"
-    ],
-    "expected": "The app shows the 100-word sample, and the artifact card displays its Chinese meaning, original illustration, and working UK and US pronunciation controls."
-  },
-  {
     "name": "Retain FSRS learning progress after refresh",
     "viewport": "desktop",
     "covers": [
@@ -84,19 +65,55 @@
     "expected": "The app shell, 100-word catalog, illustrations and UK/US audio remain available offline; the learning change is preserved locally and automatically synchronized after reconnect."
   },
   {
-    "name": "Do not expose words outside the approved 100-word sample",
-    "viewport": "mobile",
+    "name": "Keep guest access at 100 words and reject private catalogue API requests",
+    "viewport": "desktop",
     "covers": [
+      "full second-screen learning interface",
+      "100-word Redbook sample",
+      "search and word detail",
+      "illustration and UK/US pronunciation",
       "sample-scope boundary",
       "no accidental full-catalog publication",
-      "unavailable-word search state"
+      "unavailable-word search state",
+      "authentication required for full-catalogue manifest route",
+      "authentication required for full-catalogue chunk route",
+      "no private word data in anonymous responses"
     ],
-    "description": "Verifies the production vocabulary is restricted to the approved sample rather than exposing the private expansion list or the full open atlas.",
+    "description": "Verifies signed-out visitors can use an illustrated approved sample word while the full catalogue and both protected backend routes remain inaccessible.",
     "steps": [
+      "Open the app in a signed-out browser session and confirm the four main navigation items 今日, 图鉴, 练习, 我的 are visible",
       "Open 图鉴 and confirm the displayed total is 100",
-      "Search for 'artifact' and confirm the word is available",
-      "Search for 'abandon', which is not in this approved sample"
+      "Search for 'artifact' and open its word card; verify its Chinese meaning, illustration, and UK/US pronunciation controls",
+      "Search for 'algorithm', which belongs to the full Redbook list but is outside the guest sample",
+      "Navigate to /api/vocab/catalog in the same signed-out browser session and inspect the response",
+      "Navigate to /api/vocab/catalog/0 in the same signed-out browser session and inspect the response"
     ],
-    "expected": "The catalog remains exactly 100 words; artifact is available, abandon is not returned, and no private expansion batch is exposed."
+    "expected": "The signed-out app shows exactly 100 words and artifact works with its sample media; algorithm is unavailable. Both private API requests are rejected as unauthenticated (401 or 403) without returning catalogue metadata or word records.",
+    "sanity": true
+  },
+  {
+    "name": "Load the complete 6,529-word Redbook catalogue after sign-in",
+    "viewport": "desktop",
+    "covers": [
+      "authenticated full 6,529-word catalogue",
+      "chunked private catalogue loading",
+      "search beyond the 100-word guest sample",
+      "Redbook book order and unit metadata",
+      "approved GitHub illustration rendering",
+      "unreviewed illustration suppression",
+      "existing learning progress continuity"
+    ],
+    "description": "Verifies an authenticated learner receives all 6,529 Redbook entries, including entries beyond the guest sample, with the original learning dataset identity and correctly gated GitHub images.",
+    "steps": [
+      "Open the vocabulary app and sign in with an existing account",
+      "Wait for the account to return to the app and the full catalogue to finish loading",
+      "Open 图鉴 and confirm the displayed total is 6,529",
+      "Search for 'algorithm' and open its entry; verify its meaning, IPA and Redbook unit/order are present",
+      "Search for 'during' and open its entry; verify the semantically approved GitHub illustration is displayed",
+      "Search for 'radiant' and open its entry; verify no unreviewed image is displayed and the entry remains searchable",
+      "Open 我的 and confirm the prior learning statistics and saved words remain available",
+      "Sign out, wait for the app to reload, and open 图鉴 again"
+    ],
+    "expected": "The signed-in catalogue contains exactly 6,529 ordered Redbook entries. algorithm and radiant are searchable with their meanings and IPA; during displays its approved GitHub image; unreviewed images are not shown; existing learning records remain intact. After sign-out and reload, the app returns to the 100-word guest sample and no longer exposes the full catalogue."
   }
 ]

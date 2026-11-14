@@ -1,108 +1,92 @@
-# Visual Vocab
+# 词光 · Visual Vocab
 
-**Visual Vocab** 是一个以 2027 版考研英语《红宝书》为目标词库的看图记词平台。本项目基于开源项目 Word Atlas 改造，保留其学习会话、FSRS 复习、图鉴与响应式界面的技术基础。
+**把单词放进画面里：看见、听见、主动回忆，再用间隔复习真正记住。**
 
-> 当前状态：2027 红宝书 6,529 词已核验并私有提取；当前默认学习 UI 仍以原 100 词样板为准。视觉扩充已覆盖全部书内顺序 1–6529（66 批），共 6,529 张原创 640×480 SVG，分为 15 个批次；Batch 016（1501–1600）已准备，100/100 有义项、0 条待复核。6,529 张图 SHA-256 全局唯一，15 张联系表每批 Edge 加载 100/100。所有扩充图仍待人工语义 QA，未进入默认学习；45 个缺义项词和 4 个词条内容异常分别保留复核队列。人工 QA 的工具链已就绪：`scripts/qa_triage.py` 预审分诊（338 条标记、113 个构图碰撞簇）+ 应用内审核台（`#/qa`，合格/退回判定回写批次）+ `scripts/qa_apply.py` 落盘。
+[在线应用](https://app-khmhom.v2.appdeploy.ai/) · [Android APK](public/resources/VisualVocab-1.0.0.apk) · [英文说明](README.en.md) · [项目总览](docs/PROJECT_OVERVIEW.md)
 
-## 项目目录
+> GitHub 仓库 [`njl719/visual-vocab`](https://github.com/njl719/visual-vocab) 已创建为私有仓库。仓库仅保存应用源码、开放数据、工具和项目文档；**不包含** Redbook 原始 APKG、完整 6,529 词派生数据、源例句/音频、私有生成资产或个人学习记录。
 
-- src/：React、TypeScript 学习应用。
-- data/redbook-2027/：可提交的词库 Schema、CSV 模板和字段说明。
-- .local/redbook-2027/：本机私有原始资料、词库草稿、逐词场景设计、图片与音频，不进入 Git。
-- .local/visual-expansion/：全量词义索引、扩充批次、逐词场景设计、SVG、manifest、联系表和 QA 报告；不进入 Git。
-- scripts/：词库校验、私有词库构建、场景插画生成与预览工具。
-- tests/：自动化测试。
-- docs/WORDLIST_AUDIT.md：词表来源与逐条核验记录。
-- docs/feasibility-and-roadmap.md：可行性评估、完成度与路线图。
-- docs/visual-expansion-plan.md：6,529 词视觉扩充方案。
-- docs/handoffs/：每阶段交接报告。
+## 当前产品状态
 
-## 当前技术基线
+- **线上应用**：<https://app-khmhom.v2.appdeploy.ai/>，AppDeploy 当前快照记录为 `v10 / 1794311245129`。
+- **游客体验**：100 词样板。
+- **完整词库**：登录后通过现有账号名额检查，再由受保护 API 分 27 块加载，每块最多 250 词，共 6,529 词。未登录或未取得名额时回到 100 词体验版。
+- **用户验收**：2026-11-10 的用户截图确认登录首页显示 6,529 词。跨设备同步端到端验收及 Android 真机安装仍未完成。
+- **Android**：`public/resources/VisualVocab-1.0.0.apk`，包名 `com.njl.visualvocab`，版本 `1.0.0`。APK 已完成签名、对齐、下载回读和 SHA-256 核验；真机安装未验证。
+- **内容权利边界**：Redbook/APKG 衍生内容尚无覆盖再分发的书面许可。不得将完整词库上传 GitHub、公开静态托管或扩大账号分发范围。
 
-- 上游项目：designfuchen/word-atlas
-- 本地分支：visual-vocab
-- 上游远端：upstream，仅指向原仓库
-- 当前基础提交：19a9bd889d2f642fef1d8d0eef85a3f35e1a66ff
-- 技术栈：React 19、TypeScript、Vite 6、Node.js 22、Python 3.10、ts-fsrs 5
-- 原有学习进度与 FSRS 逻辑暂不重构；红宝书词库使用独立 dataset ID，避免污染原 IELTS 数据。
+## 核心功能
 
-## 词库准入规则
+- 每日新词与到期复习；使用 `ts-fsrs`（FSRS-6）安排记忆复习。
+- 多种主动回忆题型：选义、看图补句、看图回忆、听音辨词和拼写。
+- 英式/美式发音、例句朗读、词族与近反义关系。
+- 首答正确率与复习记录；答错后的补练不重复计分。
+- 本地优先保存学习进度，支持 JSON 备份导出/导入；登录后可使用云端同步。
+- PWA 离线缓存、响应式桌面/手机界面，以及 Android Trusted Web Activity（TWA）包装。
+- 图片质量反馈和本地 QA 审核工具；待审核、HOLD 或未匹配图片不会被当作已批准资源。
 
-1. 每个词条必须有 2027 版来源定位：章节/分组、Unit、原书顺序和页码。
-2. 每个词条必须有唯一 ID、标准化词头、词性、核心释义、来源记录与核验状态。
-3. 只有 verification_status=verified 的词条才能进入 100 词样板。
-4. 样板按五类各 20 词组织：具体名词、动作动词、属性词、抽象概念、易混/多义词。
-5. 例句和视觉记忆场景优先原创；不复制未经授权的书籍释义、例句、插画或第三方卡包媒体。
-6. 原始购书资料、扫描件、私有词表与用户学习记录仅保存在被 Git 忽略的 .local/ 目录。
+## 数据集与授权
 
-## 开发与验收
+### 开放 Word Atlas 数据
 
-首次安装依赖：npm ci
+仓库包含上游 Word Atlas 开放数据：7,298 个词条、14,596 条例句、7,298 张插画，以及英音/美音/例句朗读资源。运行 `npm run check:atlas` 可核对实际文件覆盖和引用完整性。
 
-启动开发服务器：npm run dev
+- 应用代码：MIT，见 [LICENSE](LICENSE)。
+- 开放词库文本、插画和录音：按 [CONTENT_LICENSE.md](CONTENT_LICENSE.md) 所述 CC BY 4.0 范围提供；具体第三方素材请同时查看 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 上游项目：[`designfuchen/word-atlas`](https://github.com/designfuchen/word-atlas)。本项目保留上游署名和许可，不代表上游作者为本项目背书。
 
-生产预览（PWA 生效，可“添加到主屏幕”当 APP 用）：npm run preview
+### 私有 Redbook 数据
 
-前端构建：npm run build
+完整 6,529 词目录、原始 APKG、源例句/音频、个人生成的场景设计和审核资产保存在本机 `.local/` 或受保护的 AppDeploy 后端，不随 Git 发布。`.local/`、`public/redbook/` 和 AppDeploy 登录配置均在 `.gitignore` 中排除。MIT 代码许可不自动授予书籍内容或第三方卡包的再分发权。
 
-前端测试：npm test
+## 技术栈
 
-初见自评桌面/手机浏览器验收（先启动 5201 端口的生产预览）：npm run test:ui:intro
+React 19 · TypeScript · Vite 6 · Node.js · `ts-fsrs` · IndexedDB · AppDeploy Auth/API · Python 内容审计工具。
 
-红宝书数据校验：python -m unittest discover -s tests -p test_validate_redbook.py -v
+## 开发与验证
 
-场景图重建：npm run build:scene-manifest，然后 npm run build:scenes
+需要 Node.js 20+（项目当前在 Node.js 22 环境验证）和 npm。
 
-场景图结构校验：npm run check:scenes
+```bash
+npm ci
+npm test
+npm run build
+npm run check:atlas
+```
 
-场景图联系表（先启动 5201 端口生产预览）：npm run preview:scenes
+本机 Redbook 开发预览需要用户已合法取得的私有数据文件：`.local/redbook-2027/app-catalog-6529.json`。该文件不会提交到仓库。缺少私有数据时，干净克隆可以安装依赖、运行单元测试、构建前端和检查开放 Atlas 数据，但不能独立启动完整 Redbook 学习路径。
 
-样板词源一致性检查：npm run check:sample-candidates
+以下命令依赖本机私有样板/审核资产，不属于干净克隆的通用验收：
 
-QA 预审分诊（只读，产出 .local/visual-expansion/qa-triage/）：python -I scripts/qa_triage.py
+```bash
+npm run dev
+npm run check:redbook-schema
+python -m unittest discover -s tests -v
+```
 
-图片 QA 审核台：开发或预览服务器下访问 #/qa（「我的」页有入口；合格/退回判定可同步到管线）
+运行环境、私有数据准备和部署边界见 [部署说明](docs/deployment.md) 与 [项目总览](docs/PROJECT_OVERVIEW.md)。
 
-审核判定回写批次（先在审核台点「同步到管线」）：python -I scripts/qa_apply.py
+## 项目结构
 
-单词数据校验 CLI：python scripts/validate_redbook.py --input PATH --require-verified --expected-count 100
+| 路径 | 内容 |
+| --- | --- |
+| `src/` | React 页面、学习状态、词库加载、云同步与 UI |
+| `public/atlas/` | 开放 Word Atlas 网页数据与媒体 |
+| `data/` | 开放词库 JSON/CSV 与 Redbook Schema 模板 |
+| `scripts/` | 数据构建、校验、视觉扩充和 QA 工具 |
+| `tests/` | TypeScript 与 Python 自动化测试 |
+| `docs/` | 数据格式、学习模型、流水线、权利审计与部署文档 |
+| `docs/handoffs/` | 历史阶段交接、最新可信状态和活动日志 |
+| `.local/` | 本机私有数据与中间产物；不进入 Git |
 
-全量视觉批次（Batch 016 已准备，下一步完成逐词设计）：
+## 项目入口
 
-- Batch 016 词条：.local/visual-expansion/batches/b016-1501-1600/words.json
-- 完成逐词 scene-design 后渲染：python scripts/render_visual_expansion_batch.py --batch b016-1501-1600
-- 生成联系表：node scripts/preview_visual_batch.mjs .local/visual-expansion/batches/b016-1501-1600
-- 重建总索引：python scripts/build_visual_expansion_index.py
+- [START_HERE.md](START_HERE.md)：快速恢复项目状态与常用操作。
+- [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)：产品架构、数据流和当前边界。
+- [docs/handoffs/HANDOFF_LATEST.md](docs/handoffs/HANDOFF_LATEST.md)：最新可信交接。
+- [docs/handoffs/ACTIVITY_LOG.md](docs/handoffs/ACTIVITY_LOG.md)：本机项目操作记录。
+- [docs/WORDLIST_AUDIT.md](docs/WORDLIST_AUDIT.md)：Redbook 来源、字段和权利边界审计。
 
-当前工作机已安装项目依赖。每次修改后都应重新运行相关测试和生产构建；UI 自评验收脚本使用本机 Microsoft Edge，通过独立临时浏览器上下文测试，不会改动用户日常浏览器的学习记录。
+---
 
-## 授权与来源
-
-- Word Atlas 代码与界面技术资产遵循上游 MIT License。
-- 上游词库内容、插画与录音按其 CONTENT_LICENSE.md 声明为 CC BY 4.0，署名要求和权利范围限制见 THIRD_PARTY_NOTICES.md。
-- 红宝书原书内容与第三方 Anki 卡包不因其代码仓库采用 MIT 而自动获得再分发授权。
-- 用户提供的原书资料仅用于个人核对与私有数据构建，不上传到公开 Git 仓库。
-- 逐词场景设计、私有词库和源媒体保存在 .local/；公开脚本只保留通用生成逻辑。
-
-## 交接入口
-
-每次阶段性交付都在 docs/handoffs/ 新增 Markdown 报告。报告记录本轮实际改动、验证命令及结果、未完成项、风险和下一位执行者的起点。
-
-### 2026-11-03 场景显示与图片反馈
-
-- 学习页的大图按原始 SVG 4:3 比例完整显示，不再使用正方形裁切。
-- 看图题答题后可反馈图片是否清晰、含糊或容易误导；反馈仅作为本地内容审查数据，不影响记忆评分。
-- 验证：前端 31/31；Python 59/59；TypeScript + Vite 生产构建通过；git diff --check 通过。
-
-### 2026-11-03：6,529 词视觉扩充启动
-
-- 已从本地 2027 红宝书 APKG 的 Definition 字段提取全量词义索引：6,529 条中 6,480 条至少有一个中文义项。
-- 词义索引保存在 .local/visual-expansion/lexicon.json，不进入公开仓库。
-- 扩充按每批 100 词进行；每批先完成词义核验、逐词场景设计，再生成独立 SVG。
-
-### 2026-11-03：1,500 词视觉扩充
-
-- Batch 001–015 已覆盖红宝书书内顺序 1–1500，生成 6,529 张全局 SHA-256 唯一的 640×480 SVG；每批联系表在 Edge 中加载 100/100。
-- 词义状态：6,480 条来自 Definition 字段；seem、throughout、teenager 依据原始 Examples 译文复核；other（book_order 719）依据 Oxford Learner's Dictionaries 动词词条复核；45 条缺义项仍在私有复核队列。另对 license、anchor、concern、message 建立 4 条独立词条内容复核标记，不擅自改写源词库。
-- 所有扩充图标记为 pending_human_qa，default_learning_enabled=false；未接入默认学习 UI。UTF-8 审计重建 323 条旧 memory_cue，原始确切措辞不可恢复；修复记录保存在 .local/visual-expansion/cue-reconstruction.json。
-- Batch 014、015 已分别生成 100 张场景图并通过 Edge 联系表 100/100；Python 64/64、前端 34/34、生产构建通过。最新阶段交接：docs/handoffs/2026-11-03-19-batch-014-015-and-batch-016-prepared.md。
+本项目基于 Word Atlas 的开源基础持续演进。感谢上游作者及所有内容贡献者；署名和第三方许可见仓库中的授权文件。

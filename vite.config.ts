@@ -183,6 +183,18 @@ function localMedia(
     fs.createReadStream(file).pipe(res);
     return;
   }
+  if (req.method === "GET" && route === "/local/redbook/full-catalog.json") {
+    const file = path.join(root, "redbook-2027/app-catalog-6529.json");
+    if (!fs.existsSync(file)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "private, no-store");
+    fs.createReadStream(file).pipe(res);
+    return;
+  }
   const match = route.match(
     /^\/local\/media\/(image|uk|us|sentence)\/(\d{1,5})$/,
   );

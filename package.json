@@ -2,7 +2,12 @@
   "name": "visual-vocab",
   "version": "1.0.0",
   "type": "module",
-  "description": "Visual Vocab: a visual vocabulary learning platform based on Word Atlas",
+  "description": "Visual vocabulary learning app with illustrated recall, pronunciation and FSRS spaced repetition",
+  "homepage": "https://app-khmhom.v2.appdeploy.ai/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/njl719/visual-vocab.git"
+  },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
@@ -15,6 +20,7 @@
     "pack:public": "python3 scripts/package_public.py --out ../开源发布/word-atlas",
     "format": "prettier --write src vite.config.ts scripts/*.mjs package.json tsconfig.json",
     "check:redbook-schema": "node scripts/check-redbook-schema.mjs",
+    "build:redbook-full-catalog": "node scripts/build_redbook_full_catalog.mjs",
     "build:scene-manifest": "python scripts/create_scene_manifest.py",
     "build:scenes": "python scripts/scene_illustrations.py",
     "check:scenes": "python -m unittest discover -s tests -p test_scene_illustrations.py -v",

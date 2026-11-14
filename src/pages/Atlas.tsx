@@ -100,12 +100,12 @@ export function AtlasPage({
         <div>
           <p className="eyebrow">图鉴 · {atlas.count.toLocaleString()} 词</p>
           <h1 className="display">
-            每个词，
+            按红宝书顺序，
             <br className="br-sm" />
-            都有一幅画。
+            找到每个词。
           </h1>
           <p className="lede">
-            {atlas.examples.toLocaleString()} 条原创例句 · 英美发音 · 按难度和 {atlas.topics.length} 个话题整理
+            {atlas.examples.toLocaleString()} 条例句 · {atlas.illustrated.toLocaleString()} 个可用插图 · 英美音标与发音 · 按 {atlas.topics.length} 个红宝书类别整理
           </p>
         </div>
         <label className="search">

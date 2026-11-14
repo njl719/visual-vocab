@@ -1,151 +1,84 @@
-<div align="center">
+# Visual Vocab · 词光
 
-<a href="https://0xlei.tech/words/"><img src="docs/assets/cover-v2.jpg" alt="词光 · Word Atlas — an illustrated world of words" width="100%"></a>
+**See it. Hear it. Recall it. Review it when it matters.**
 
-# Word Atlas · 词光
+A visual vocabulary learning app built around illustrated word cards, active recall, pronunciation and FSRS spaced repetition.
 
-**See the word. Hear it. Make it yours.**
+[Live app](https://app-khmhom.v2.appdeploy.ai/) · [Android APK](public/resources/VisualVocab-1.0.0.apk) · [简体中文](README.md) · [Project overview](docs/PROJECT_OVERVIEW.md)
 
-7,298 IELTS words · Original illustrations · UK & US audio · Spaced repetition
+> The GitHub repository [`njl719/visual-vocab`](https://github.com/njl719/visual-vocab) has been created as a private repository. It contains application source, the open Word Atlas dataset, tooling and project documentation. It does **not** contain the private Redbook APKG, the derived 6,529-word catalogue, source-derived examples/audio, private generated assets or personal learning records.
 
-[**Try Word Atlas ↗**](https://0xlei.tech/words/)　 /　 [48-second film](docs/assets/launch.mp4)　 /　 [Get the dataset](data/)　 /　 [简体中文](README.md)
+## Current release
 
-[![Code: MIT](https://img.shields.io/badge/Code-MIT-17283B?style=flat-square)](LICENSE)
-[![Dataset: CC BY 4.0](https://img.shields.io/badge/Dataset-CC_BY_4.0-AD5038?style=flat-square)](CONTENT_LICENSE.md)
+- Hosted app: <https://app-khmhom.v2.appdeploy.ai/>.
+- AppDeploy snapshot recorded as `v10 / 1794311245129`.
+- Guests receive a 100-word sample. An authenticated account must pass the existing membership-capacity check before the protected API returns the complete 6,529-word catalogue in 27 chunks of up to 250 words.
+- A user-provided screenshot on 2026-11-10 confirmed the signed-in home screen displayed 6,529 words. End-to-end cross-device sync and physical Android installation are still awaiting verification.
+- Android package: `com.njl.visualvocab`, version `1.0.0`. The signed APK passed signature, alignment, download round-trip and SHA-256 checks; installation on a physical device has not been verified.
+- Redbook/APKG-derived content has no documented written redistribution permission. Do not upload that corpus to GitHub, expose it through public static hosting, or expand account distribution.
 
-<br>
+## Learning features
 
-**The Word Atlas iOS app beta is open and free: [api.billswise.cn/app](https://api.billswise.cn/app/)**
+- Daily new words and due reviews scheduled with `ts-fsrs` (FSRS-6).
+- Active-recall exercises: meaning selection, illustrated cloze, image-only recall, listening recognition and spelling.
+- UK and US pronunciation, example audio, collocations, word families, synonyms and antonyms.
+- First-attempt accuracy; follow-up practice does not inflate the score.
+- Local-first progress with JSON export/import; optional authenticated cloud sync.
+- Responsive PWA, offline shell caching and an Android Trusted Web Activity wrapper.
+- Image-quality feedback and a local QA workflow. Pending, held or unmatched images are not treated as approved learning assets.
 
-[![Follow @yangleiocx3](https://img.shields.io/badge/Follow_me-@yangleiocx3-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/yangleiocx3)
+## Included open dataset and licenses
 
-### Buy me a coffee
+This repository retains the open Word Atlas dataset: 7,298 entries, 14,596 examples, 7,298 illustrations and UK/US/example audio assets. Run `npm run check:atlas` to validate the actual dataset and media references.
 
-This project is open source and free, and I have put a lot of my own money and time into it. If it helps you, you can buy me a coffee.
+- Application code: [MIT](LICENSE).
+- Open vocabulary content, illustrations and recordings: [CC BY 4.0](CONTENT_LICENSE.md), to the extent of rights the maintainers can grant. Check [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for individual third-party assets.
+- Upstream foundation: [`designfuchen/word-atlas`](https://github.com/designfuchen/word-atlas). Upstream attribution and license notices are retained; this project is not endorsed by the upstream maintainer.
 
-<table><tr><td align="center"><img src="docs/assets/sponsor/wechatpay.png" width="240" alt="WeChat Pay QR code"><br>WeChat Pay</td><td align="center"><img src="docs/assets/sponsor/alipay.png" width="240" alt="Alipay QR code"><br>Alipay</td></tr></table>
+The private Redbook APKG and all source-derived catalogue fields, examples, audio, generated scenes and review assets remain outside Git. The MIT code license does not grant redistribution rights to book content or third-party Anki packages.
 
-</div>
+## Stack
 
----
+React 19 · TypeScript · Vite 6 · Node.js · `ts-fsrs` · IndexedDB · AppDeploy Auth/API · Python audit tooling.
 
-Word Atlas is an illustrated IELTS vocabulary app for Chinese-speaking learners. Connect words with scenes and pronunciation, practise active recall, and return to them with FSRS spaced repetition. No account required. Learning progress stays on your device.
+## Development and checks
 
-> **Version scope:** This repository contains the open-source foundation of Word Atlas and its dataset. The hosted website evolves separately and may have different features. The code and dataset here remain available under their respective MIT and CC BY 4.0 licenses.
-
-[Preview](#preview) · [Learning loop](#learning-loop) · [Quick start](#quick-start) · [Open dataset](#open-dataset) · [Contributing](#contributing)
-
-## Preview
-
-### A vocabulary atlas you can listen to and practise with
-
-<img src="docs/assets/atlas-desktop.jpg" alt="Open-source edition: desktop vocabulary atlas" width="100%">
-
-<table>
-<tr>
-<td width="50%"><img src="docs/assets/today-mobile.jpg" alt="Daily study plan on mobile" width="100%"></td>
-<td width="50%"><img src="docs/assets/word-mobile.jpg" alt="Illustrated word card with pronunciation and examples" width="100%"></td>
-</tr>
-<tr><td align="center">A plan for today</td><td align="center">A scene for every word</td></tr>
-</table>
-
-<sub>Actual screenshots of the repository edition. The header is a conceptual brand illustration.</sub>
-
-### Watch your vocabulary take shape
-
-<img src="docs/assets/galaxy.jpg" alt="Vocabulary galaxy showing learning progress across topics" width="100%">
-
-Explore 19 topic groups, rotate and zoom the galaxy, and select a star to open its word card. Brightness reflects learning status. Built with WebGL2, with a fallback for unsupported devices.
-
-<details>
-<summary><b>Watch the 48-second introduction</b></summary>
-
-<a href="docs/assets/launch.mp4"><img src="docs/assets/launch-preview.webp" alt="Watch the Word Atlas introduction" width="100%"></a>
-
-[Play the full film with sound](docs/assets/launch.mp4)
-
-</details>
-
-## Learning loop
-
-| Step | What you do |
-| :--- | :--- |
-| **See** | Explore an illustration, bilingual definitions, two original examples, collocations and usage notes. |
-| **Hear** | Switch between UK and US pronunciation and listen to example sentences. A subset includes audio for the second example. |
-| **Recall** | Practise meaning-to-word, illustrated cloze, listening recognition and spelling. |
-| **Review** | Let FSRS schedule reviews based on your history. Only the first answer counts toward accuracy. |
-| **Keep** | Track progress in the galaxy, practise typing separately, and export or restore your local progress. |
-
-**Local first.** Visited entries and media can be cached for offline use. Export a progress backup before moving to another device.
-
-Listen to a sample: **abandon** — [UK](public/atlas/audio/uk/abandon.mp3) · [US](public/atlas/audio/us/abandon.mp3) · [Example](public/atlas/audio/ex/abandon.mp3).
-
-## Quick start
-
-Requires **Node.js 20+** and npm. This repository includes the full image and audio collection, so the initial download can take time.
+Requires Node.js 20+ and npm (the project is currently verified with Node.js 22).
 
 ```bash
-git clone --depth 1 https://github.com/designfuchen/word-atlas.git
-cd word-atlas
 npm ci
-npm run dev
+npm test
+npm run build
+npm run check:atlas
 ```
 
-Open **http://localhost:5188**.
+The local Redbook development path requires an authorized private file at `.local/redbook-2027/app-catalog-6529.json`. It is intentionally not committed. Without the private local data, a clean clone can install dependencies, run the frontend unit tests, build the frontend and validate the open Atlas dataset, but cannot boot the complete Redbook learning path independently.
+
+The following checks rely on local private sample/review assets and are not clean-clone checks:
 
 ```bash
-npm test             # Unit tests
-npm run check:atlas  # Dataset and media validation
-npm run build        # Production build in dist/
+npm run dev
+npm run check:redbook-schema
+python -m unittest discover -s tests -v
 ```
 
-For a subpath deployment: `ATLAS_BASE=/words/ npm run build`. See the [deployment guide](docs/deployment.md).
+See [deployment notes](docs/deployment.md), [project overview](docs/PROJECT_OVERVIEW.md), and [START_HERE.md](START_HERE.md).
 
-**Stack:** React 19 · TypeScript · Vite · ts-fsrs · WebGL2
+## Repository map
 
-## Open dataset
+- `src/` — React application, learning state, catalogue loading, cloud sync and UI.
+- `public/atlas/` — open Word Atlas web dataset and media.
+- `data/` — open dataset exports and Redbook schema templates.
+- `scripts/` — data builders, validators, visual expansion and QA utilities.
+- `tests/` — TypeScript and Python tests.
+- `docs/` — data format, learning model, pipeline, rights audit and deployment.
+- `docs/handoffs/` — historical handoffs, latest verified status and activity log.
+- `.local/` — local private data and intermediate assets; excluded from Git.
 
-Use the app as it is, or build your own learning tools, Anki decks and research projects.
+## Project continuity
 
-| Resource | Repository edition | Download / documentation |
-| :--- | :--- | :--- |
-| Entries | **7,298**, CEFR A1–C2, 19 topics | [JSON](data/word-atlas.json) · [CSV](data/word-atlas.csv) |
-| Examples | **14,596**, everyday and IELTS contexts, with Chinese translations | [Schema](docs/dataset.md) |
-| Illustrations | **7,298**, 512 px WebP plus thumbnails | [Images](public/atlas/img/) |
-| Recordings | **22,905**, UK/US words and example sentences | [Audio](public/atlas/audio/) |
+- [Latest handoff](docs/handoffs/HANDOFF_LATEST.md)
+- [Activity log](docs/handoffs/ACTIVITY_LOG.md)
+- [Redbook source and rights audit](docs/WORDLIST_AUDIT.md)
 
-```python
-import json
-from pathlib import Path
-
-words = json.loads(Path("data/word-atlas.json").read_text(encoding="utf-8"))
-b2_environment = [w for w in words if w["cefr"] == "B2" and w["topic"] == "environment"]
-```
-
-### Provenance and limitations
-
-Text and illustrations were generated for this project using AI; speech was synthesized with ElevenLabs. Automated structure and consistency checks have been performed, but **the entire collection has not been manually reviewed**. Definitions, examples, illustrations or pronunciation may contain errors. This is not an official IELTS list and does not promise score improvements.
-
-[Generation pipeline](docs/pipeline.md) · [Learning model](docs/learning-model.md) · [Scripts](scripts/atlas/)
-
-## Contributing
-
-Please include the **word ID, reproduction steps and expected result** when reporting a problem. For vocabulary corrections, reliable dictionary references are welcome.
-
-- [Report an issue](https://github.com/designfuchen/word-atlas/issues/new/choose)
-- [Contribution guide](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-
-## License
-
-| Scope | License |
-| :--- | :--- |
-| Application code | [MIT](LICENSE) |
-| Vocabulary text, illustrations and word recordings | [CC BY 4.0](CONTENT_LICENSE.md); credit “Word Atlas contributors（词光）” |
-| Dependencies and fonts | Their respective licenses |
-
----
-
-Made by [@designfuchen](https://github.com/designfuchen). Follow the build on [X · @yangleiocx3](https://x.com/yangleiocx3).
-
-If Word Atlas helps you, consider starring the repository or sharing it with another learner.
+Thanks to the Word Atlas upstream author and all content contributors. Attribution and third-party license details are preserved in the repository notices.

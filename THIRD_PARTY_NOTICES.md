@@ -16,7 +16,8 @@ The upstream content was AI-generated and not proofread entry by entry according
 - Repository: https://github.com/CHNragdoll/anki-pipeline
 - Its repository LICENSE grants MIT rights to the repository software.
 - The inspected Redbook release documentation points to APKG files and verification reports, but the inspected repository LICENSE does not grant a separate license for the underlying book-derived vocabulary arrangement, definitions, examples or media.
-- No APKG content, book-derived definitions, examples, audio or images are copied into Visual Vocab.
+- Visual Vocab's private local build does use user-supplied Redbook source material to assemble a private catalogue; this does not imply that the inspected repository grants rights to that content.
+- No APKG archive or complete source-derived catalogue is committed to this Git repository. Keep source-derived fields, examples, audio, images and private generated assets outside Git unless separate written redistribution rights are obtained.
 - Public release metadata may be used as a lead for audit questions, not as proof that the book content is openly licensed.
 
 ## 3. 2027 Redbook bibliographic lead
@@ -28,8 +29,8 @@ This listing is recorded as bibliographic metadata only. It is not a digital cop
 
 ## 4. Project-authored material
 
-Definitions, explanatory notes, example sentences, visual concepts and newly generated illustrations created specifically for Visual Vocab must have their own provenance. Record whether each item is original, user-supplied, or openly licensed. Do not label AI-generated content as dictionary-verified or book-authored.
+Definitions, explanatory notes, example sentences, visual concepts and newly generated illustrations created specifically for Visual Vocab must have their own provenance. Record whether each item is original, user-supplied, derived from a restricted source, or openly licensed. Do not label AI-generated content as dictionary-verified or book-authored.
 
 ## 5. Distribution rule
 
-Do not commit purchased scans, PDFs, APKG files, book-derived full word lists, private notes, generated media intended only for private use, or learner progress. Keep these materials under .local/redbook-2027/, which is ignored by Git. Public releases may include only content whose source and redistribution rights have been checked and recorded.
+Do not commit purchased scans, PDFs, APKG files, book-derived full word lists, private notes, generated media intended only for private use, or learner progress. Keep these materials under `.local/redbook-2027/`, which is ignored by Git. Public releases may include only content whose source and redistribution rights have been checked and recorded.

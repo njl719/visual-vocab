@@ -1,4 +1,4 @@
-import { ArrowUpRight, Github, Heart } from "lucide-react";
+import { ArrowUpRight, Download, Github, Heart } from "lucide-react";
 import { useAtlas } from "../atlas/context";
 import { REPO_URL } from "../config";
 
@@ -9,14 +9,22 @@ export function About() {
       <header className="about-hero">
         <div>
           <p className="eyebrow">关于词光</p>
-          <h1 className="display">一词一画，牢记考研词汇。</h1>
+          <h1 className="display">把 6,529 个词，放回你的星图。</h1>
           <p className="lede">
-            词光 Visual Vocab 以 2027 版考研英语《红宝书》为目标词库，当前线上开放 {atlas.count.toLocaleString()} 个经核验的样板词条。每个词配有原创记忆插画、精简释义、例句和英美发音，并用 FSRS 间隔复习安排巩固。学会一个，就在你的星图上点亮一颗星。
+            词光 Visual Vocab 以 2027 版考研英语《红宝书》为目标词库。当前加载 {atlas.count.toLocaleString()} 个词条、{atlas.examples.toLocaleString()} 条例句和 {atlas.illustrated.toLocaleString()} 个可用插图，并用 FSRS 间隔复习安排巩固。
           </p>
-          <p className="lede">学习记录保存在当前浏览器本地，可随时导出备份。线上只发布这 100 个样板词及其配套媒体；完整红宝书资料和未审核扩充批次均未发布。</p>
+          <p className="lede">
+            {import.meta.env.DEV
+              ? "本机开发预览已加载完整 6,529 词；线上游客体验 100 词，登录后解锁完整词库。线上完整词库通过登录保护的后端分块接口加载，不放入公开静态资源或 GitHub。"
+              : "游客可体验 100 词样板；登录后解锁完整 6,529 词。完整词库通过登录保护的后端分块接口加载，不放入公开静态资源或 GitHub。"}
+            学习记录保存在本机，可随时导出备份。
+          </p>
           <div className="about-actions">
             <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noreferrer">
               <Github size={18} /> 在 GitHub 上查看
+            </a>
+            <a className="btn btn-ghost" href="/resources/VisualVocab-1.0.0.apk" download>
+              <Download size={18} /> 下载 Android APK
             </a>
           </div>
         </div>
@@ -27,7 +35,7 @@ export function About() {
           <h3 className="eyebrow">为什么记得住</h3>
           <ul className="feature-list">
             <li>
-              <b>先看见。</b>每个词都有一幅画，画的就是第一句例句里发生的事。
+              <b>先看见。</b>已通过语义审核的词条优先显示 GitHub 插图；待审核或暂未找到合适图片的词条不会使用错误配图。
             </li>
             <li>
               <b>再想起。</b>选义、看图补句、听音辨词、拼写，从认得走到会写。
@@ -84,7 +92,7 @@ export function About() {
         <section className="panel">
           <h3 className="eyebrow">内容从哪里来</h3>
           <p className="muted">
-            词表与例句溯源自 2027 版考研英语《红宝书》的社区 Anki 导出包（哈希校验后私有保存，见 <code>docs/WORDLIST_AUDIT.md</code>）；精简释义为本项目重写；视觉记忆图为原创的第一轮记忆图标，后续升级为完整场景插画。所有词条经过结构与来源的自动校验，但没有逐条对照纸质书审校。
+            完整词表、IPA 与释义来自经哈希核验后私有保存的 2027 版考研英语《红宝书》社区 Anki 数据；线上完整词库只对登录用户开放，本机开发预览从被 Git 忽略的 .local 读取，不上传到 GitHub 或公开静态资源。636 张 GitHub 配图已通过语义审核，来源与署名：<a href="https://github.com/designfuchen/word-atlas" target="_blank" rel="noreferrer">Word Atlas contributors · designfuchen/word-atlas</a>，<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>，固定提交 c70d57d2b697f4de6ad512c62ba9495c4e5dc61c。待审核、HOLD 或尚未找到合适图片的词条不启用配图；6,377 条自动提取释义仍需逐条人工复核。
           </p>
           <p className="muted">词光不是官方考研词表，也不承诺提分。它只想把背单词这件事，做得好看一点、扎实一点。</p>
         </section>

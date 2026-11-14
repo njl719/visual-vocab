@@ -8,7 +8,7 @@ import { cacheOfflinePack, readOfflineCacheStatus, type OfflineCacheStatus } fro
 import { signIn, signOut, syncNow, useCloud } from "../store/cloud";
 import { streakOf } from "./Today";
 
-export function Me({ privateAvailable }: { privateAvailable: boolean }) {
+export function Me() {
   const atlas = useAtlas();
   const progress = useStore((s) => s.progress);
   const settings = useStore((s) => s.settings);
@@ -197,9 +197,21 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
           <Toggle label="界面音效" on={settings.sfx} set={(v) => set({ sfx: v })} />
           <Toggle label="开屏动画（每天一次）" on={settings.splash} set={(v) => set({ splash: v })} />
           <Toggle label="复习时加入拼写题" on={settings.spell} set={(v) => set({ spell: v })} />
-          {privateAvailable && (
-            <Field label="当前词库" hint="线上仅开放经过核验的 100 词样板；其他扩充词暂未开放。">
-              <p className="muted">2027 红宝书 · 100 词样板</p>
+          {atlas.count >= 6529 ? (
+            <Field
+              label="当前词库"
+              hint={
+                "已加载 " + atlas.count.toLocaleString() + " 词；" +
+                (atlas.sourceStats?.githubImagesApproved ?? 0).toLocaleString() + " 张 GitHub 配图通过语义审核，" +
+                (atlas.sourceStats?.githubImagesPending ?? 0).toLocaleString() + " 张仍待审核。"
+              }
+            >
+              <p className="muted">2027 红宝书 · {atlas.count.toLocaleString()} 词</p>
+              <p className="muted">释义仍待逐条复核：{(atlas.sourceStats?.meaningStatus.extracted ?? 0).toLocaleString()} 条。</p>
+            </Field>
+          ) : (
+            <Field label="当前词库" hint="当前是 100 词体验样板；登录后解锁完整 6,529 词。">
+              <p className="muted">2027 红宝书 · 100 词体验版</p>
             </Field>
           )}
           {import.meta.env.DEV && (
@@ -231,7 +243,9 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
             </button>
           </div>
           <p className="muted">
-            离线包包含当前线上开放的 100 词样板、词库目录、100 张插画和 200 条英美发音，资源包约 6.5 MB。首次缓存完成后，断网仍可浏览、学习和修改本机进度。
+            {import.meta.env.DEV
+              ? "本机开发预览的完整 6,529 词词库会自动保存到 IndexedDB；线上版本在首次成功登录后缓存完整词库。离线包按钮负责缓存应用壳和 100 词样板媒体。GitHub 配图与开放词库音频需要联网。"
+              : "完整 6,529 词词库在首次成功登录后会自动保存到本机 IndexedDB；离线包按钮负责缓存应用壳和 100 词样板媒体。GitHub 配图与开放词库音频需要联网，离线仍可浏览已缓存词条并记录学习进度。"}
           </p>
           <p className="muted">
             手机安装：Android Chrome 菜单 → 安装应用；iPhone / iPad Safari 分享 → 添加到主屏幕。网站和安装版使用同一地址，登录同一个 Google 或 X 账号后会自动合并学习进度。

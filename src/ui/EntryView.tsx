@@ -76,6 +76,9 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
           <div className="entry-tags">
             <span className={`chip chip-level lv-${entry.cefr}`}>{entry.cefr}</span>
             {topic && <span className="chip">{topic[1]}</span>}
+            {entry.visualStatus === "pending" && <span className="chip">配图待复核</span>}
+            {entry.visualStatus === "hold" && <span className="chip">配图待替换</span>}
+            {entry.visualStatus === "unmatched" && <span className="chip">待寻找配图</span>}
             {status && <span className={`chip chip-status ${status === "已掌握" ? "is-done" : ""}`}>{status}</span>}
           </div>
           {mode === "detail" && (
@@ -93,7 +96,8 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
           <p className="specimen">
             № {String(ref.order + 1).padStart(4, "0")}
             <i />
-            Visual Vocab
+            {entry.unit || "Visual Vocab"}
+            {entry.section && <><i />{entry.section}</>}
           </p>
         )}
         <h2 className="headword" lang="en">

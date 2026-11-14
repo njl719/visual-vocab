@@ -30,6 +30,12 @@ export interface Entry {
   topic: string;
   /** Usage caution (register, offensiveness, spelling), shown with the entry. */
   note?: string;
+  /** Redbook provenance and review state. */
+  unit?: string;
+  section?: string;
+  bookOrder?: number;
+  meaningStatus?: string;
+  visualStatus?: "sample" | "approved" | "pending" | "hold" | "unmatched";
   /** Media bit flags, see MEDIA. */
   m: number;
   /** Absolute media URLs for datasets that do not follow the atlas layout. */
@@ -50,6 +56,21 @@ export interface WordRef {
   order: number;
 }
 
+export interface AtlasSourceStats {
+  sampleWords: number;
+  sampleImages: number;
+  githubImagesApproved: number;
+  githubImagesPending: number;
+  githubImagesHold: number;
+  githubImagesUnmatched: number;
+  wordsWithUkAudio: number;
+  wordsWithUsAudio: number;
+  meaningStatus: Record<string, number>;
+  missingUkIpa: number;
+  missingUsIpa: number;
+  openAtlasExamples: number;
+}
+
 export interface Atlas {
   id: string;
   name: string;
@@ -59,6 +80,7 @@ export interface Atlas {
   illustrated: number;
   topics: [string, string][];
   cefr: string[];
+  sourceStats?: AtlasSourceStats;
   words: WordRef[];
   byId: Map<string, WordRef>;
   /** Loads full entries; chunked for the open atlas, in-memory for private sets. */
