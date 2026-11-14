@@ -4,11 +4,11 @@
 - 机器：`LAPTOP-SD9M89R4`
 - 项目根目录：`C:\Users\南金林\Desktop\Visual Vocab`
 - 当前分支：`visual-vocab`
-- HEAD：`81d71bba`
+- 首轮发布提交：`2e0225472240ee0d200cdcba580fd6c31f3fe989`
 
 ## 当前状态
 
-**IN_PROGRESS — 项目文档与安全审计已完成；`njl719/visual-vocab` 私有仓库已创建并验证；88 个文件已暂存，尚未提交或推送。**
+**COMPLETE — `njl719/visual-vocab` 私有仓库已创建；88 个文件已提交并推送到 `origin/main`；远端文件树、关键文件和敏感路径审计均已核验；本地工作树干净。**
 
 ## 用户目标与授权范围
 
@@ -71,24 +71,25 @@
 
 ## Git 现场与发布状态
 
-- 分支：`visual-vocab`；HEAD：`81d71bba`。
-- 远端：`origin=https://github.com/njl719/visual-vocab.git`；`upstream=https://github.com/designfuchen/word-atlas.git` 保留不变。
-- GitHub CLI 身份：`njl719`（ID `257668861`）；`njl719/visual-vocab` 已创建，GitHub 返回 `isPrivate=true`。
-- Git 提交作者配置仅修改本仓库：保留 `user.name=南金林`，`user.email=257668861+njl719@users.noreply.github.com`；未修改全局 Git 配置。
-- 原始工作树 21 个已修改跟踪文件 + 67 个未跟踪路径已全部暂存，共 88 个文件；暂存统计 6,219 insertions / 355 deletions。尚未 commit/push。
-- 暂存路径审计通过：无 `.local/`、`public/redbook/`、APKG/Colpkg、SQLite/DB、AppDeploy auth、`.env` 或签名私钥路径；APK（964,938 bytes）与 `assetlinks.json` 是有意纳入的公开交付文件。
-- Git pack 约 656.95 MiB；推送耗时需考虑，但 PUBLIC_MANIFEST 未显示单个文件达到 GitHub 100 MB 限制风险。
-- `PUBLIC_MANIFEST.json` 的 skip-worktree 标记与缺失状态未改动；它是旧 Word Atlas 路径/哈希快照。与当前 HEAD 对比：2 条旧 workflow 路径不在 HEAD，HEAD 另有 159 条后续新增路径；不应将它作为当前完整仓库清单，也不擅自重置其 index 标记。
+- 本地分支：`visual-vocab`，跟踪 `origin/main`；首轮发布提交 `2e0225472240ee0d200cdcba580fd6c31f3fe989`。
+- 远端：`origin=https://github.com/njl719/visual-vocab.git`；原 `upstream=https://github.com/designfuchen/word-atlas.git` 保留。
+- GitHub 账号：`njl719`（ID `257668861`）；仓库 `njl719/visual-vocab` 已验证 `private=true`，默认分支 `main`。
+- Git 提交作者配置仅修改本仓库：`user.name=南金林`，`user.email=257668861+njl719@users.noreply.github.com`；未修改全局 Git 配置。
+- 发布提交：`2e0225472240ee0d200cdcba580fd6c31f3fe989`，消息 `Prepare Visual Vocab project release`；88 files changed，6,232 insertions / 355 deletions，保留原分支历史。
+- 推送：`git push --no-thin -u origin visual-vocab:main` 最终 PASS；GitHub `refs/heads/main` 与本地 HEAD 完全一致；没有 force push。
+- 首次推送失败根因：本机原仓库是 shallow + partial clone，浅边界为 `19a9bd88`，其父提交 `4267647` 未在本地。通过 `git fetch --unshallow --filter=blob:limit=100000000 upstream main` 补齐完整历史与所需 blob；`git rev-parse --is-shallow-repository=false`。该 fetch 将 `upstream/main` 更新到 `0f1bae41`（上游强制更新），但没有对本地 `visual-vocab` 分支做 merge/rebase，也没有改写项目提交。
+- GitHub 远端验证：仓库私有、默认分支 main；递归 tree `truncated=false`、37,986 entries、敏感路径命中 0；README、package.json、HANDOFF_LATEST、`.gitignore` 均已从远端成功读取。
+- 关键文件验证：APK 远端 964,938 bytes，Git blob SHA 与本地一致（`0c4695ed42d0b839e7d16447479156e2dd0248a2`）；assetlinks 远端 339 bytes，Git blob SHA 与本地一致（`1cb8fd5de802ddb404c390bb9a431abb99991a18`）。
+- 推送后本地工作树干净；`visual-vocab...origin/main` 无 ahead/behind；浅克隆状态为 false。
+- Git pack 约 660.53 MiB；`PUBLIC_MANIFEST.json` 的 skip-worktree 标记与缺失状态未改动。它是旧 Word Atlas 路径/哈希快照，与当前 HEAD 有 2 条旧 workflow 路径不匹配、HEAD 另有 159 条后续新增路径；不将它当作当前完整仓库清单。
 
 ## 未完成与风险
 
-1. 重新暂存刚刚更新的 `docs/handoffs/HANDOFF_LATEST.md`，确认 staged 状态干净且仍为 88 个文件。
-2. 对非历史归档文件再次运行 `git diff --cached --check`；历史 handoff 中原有 Markdown 硬换行空格和 EOF 空行保留，不为了清理格式改写历史记录。
-3. 创建一个提交，保留现有 49-commit 历史；提交前再次核验 staged paths 和私有路径扫描。
-4. 将本地 `visual-vocab` 推送到 `origin/main`；绝不向 `upstream` 推送。
-5. 从 GitHub 远端核验仓库可见性、`main` 分支、提交 SHA、文件树、README、APK 与 assetlinks；确认私有 Redbook 内容仍未发布。
-6. 推送完成后更新本交接、活动日志与全局 `C:\Users\南金林\.codex\handoffs\INDEX.md`，并记录最终远端 commit SHA。
+1. 在用户 Android 真机上安装 APK，验收启动、登录和离线体验。
+2. 通过真实登录会话在两台设备间完成一次学习进度同步与恢复验收。
+3. 图片扩充从 Batch57（Redbook 顺序 5601–5700）继续；按 handoff 90/88 先做来源、许可和语义预检，不直接激活候选图。
+4. Redbook/APKG 衍生内容尚无覆盖再分发的书面许可；不得扩大账号分发、公开完整目录或将完整词库上传 GitHub。
 
 ## 下一步
 
-先重新暂存更新后的 handoff 文件，核验 88 个 staged paths 与非归档文件的 diff check；随后创建提交并推送到 `origin/main`。推送后从 GitHub 远端验证私有可见性、提交 SHA 和关键文件。
+项目 GitHub 发布已完成。后续产品工作从 Android 真机验收、双设备同步或 Batch57 图片审核继续；任何新对话先读取本交接与活动日志。

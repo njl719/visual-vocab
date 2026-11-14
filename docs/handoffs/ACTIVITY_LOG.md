@@ -88,3 +88,12 @@
 - staged path gate PASS：无 `.local/`、`public/redbook/`、APKG/Colpkg、SQLite/DB、AppDeploy auth、`.env` 或签名密钥路径。
 - 非 handoff staged diff check PASS。完整 `git diff --cached --check` 仅报告历史 handoff 原有 Markdown 硬换行空格与两个旧 EOF 空行；为保留历史记录原貌，不改写这些档案。
 - 当前仍未 commit/push；提交前需要再核对 88 个 staged files 和 HEAD handoff 的最终状态。
+
+### 15 · 完整历史补齐与 GitHub 首次发布成功
+- 首次 push / `--no-thin` 重试均因本机浅克隆边界失败。诊断确认 `.git/shallow` 仅含 `19a9bd889d2f642fef1d8d0eef85a3f35e1a66ff`，其父提交 `426764734f43928a8518cc61551923ddc5bf9e01` 缺失；原仓库同时配置 `remote.upstream.promisor=true`、`partialclonefilter=blob:none`。
+- 执行 `git fetch --unshallow --filter=blob:limit=100000000 upstream main`，补齐上游历史和所需 blob；浅克隆状态变为 false，`git rev-list --objects --all --missing=print` 无 missing markers。上游 main ref 因远端强制更新从 `19a9bd88` 更新至 `0f1bae41`；本地 `visual-vocab` 未 merge/rebase 到新上游，项目提交与工作树内容未改写。
+- 最终 `git push --no-thin -u origin visual-vocab:main` 成功，运行约 142.69 秒。GitHub `refs/heads/main` 指向 `2e0225472240ee0d200cdcba580fd6c31f3fe989`，与本地 HEAD 一致；无 force push。
+- GitHub API 远端审计：`private=true`、default branch `main`、recursive tree `truncated=false`、37,986 entries、敏感路径命中 0；README、README.en、START_HERE、PROJECT_OVERVIEW、deployment、handoff、package.json、src/config、PWA manifest、assetlinks、APK 和 full-catalog builder 均存在。
+- 远端 APK 964,938 bytes，Git blob SHA 与本地相同 `0c4695ed42d0b839e7d16447479156e2dd0248a2`；远端 assetlinks 339 bytes，Git blob SHA 与本地相同 `1cb8fd5de802ddb404c390bb9a431abb99991a18`。
+- GitHub connector 成功回读 README、package.json、HANDOFF_LATEST、`.gitignore`；本地 `git status` 干净，分支 `visual-vocab...origin/main` 无 ahead/behind。
+- 结论：首轮项目发布已完成；本条最终发布记录与更新后的 HANDOFF_LATEST 将随发布后续记录提交一并同步到 GitHub。后续产品事项为 Android 真机安装、双设备同步、Batch57 图片审核和 Redbook 内容权利边界维护。
