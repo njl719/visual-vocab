@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 2,
+  "catalogVersion": 2,
+  "catalogHash": "1418291fe8b113d9d27d21389c5c8b96969d9369869a0234f578ee54cbf1a48e",
+  "id": "redbook-2027-sample-100",
+  "name": "2027 考研英语词库 · 完整版",
+  "count": 6529,
+  "examples": 13058,
+  "illustrated": 6529,
+  "topics": [
+    [
+      "required",
+      "必考词"
+    ],
+    [
+      "basic",
+      "基础词"
+    ],
+    [
+      "extra",
+      "超纲词"
+    ]
+  ],
+  "cefr": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C1",
+    "C2"
+  ],
+  "stats": {
+    "sampleWords": 100,
+    "sampleImages": 100,
+    "githubImagesApproved": 4423,
+    "localGeneratedApproved": 2006,
+    "githubImagesPending": 271,
+    "githubImagesHold": 97,
+    "githubImagesUnmatched": 1638,
+    "wordsWithUkAudio": 4879,
+    "wordsWithUsAudio": 4879,
+    "wordsWithLocalAudioFallback": 1650,
+    "meaningStatus": {
+      "extracted": 6377,
+      "project-authored": 100,
+      "reviewed_from_source_examples": 5,
+      "reviewed_from_dictionary": 47
+    },
+    "missingUkIpa": 0,
+    "missingUsIpa": 0,
+    "openAtlasExamples": 13058
+  },
+  "sourceAttribution": {
+    "repository": "designfuchen/word-atlas",
+    "license": "CC BY 4.0",
+    "commit": "c70d57d2b697f4de6ad512c62ba9495c4e5dc61c",
+    "url": "https://github.com/designfuchen/word-atlas"
+  },
+  "chunkSize": 250,
+  "chunkCount": 27
+}

@@ -1,0 +1,33 @@
+{
+  "name": "词光 Visual Vocab · 一词一画，牢记考研词汇",
+  "short_name": "词光",
+  "description": "2027 考研英语 6,529 词全量视觉词汇书：一词一画、双语例句、英美发音与 FSRS 间隔复习，免登录公开学习。",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0D1120",
+  "theme_color": "#0D1120",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
