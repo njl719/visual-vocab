@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { CONFUSABLE_PAIRS, confusablePartner } from "./confusables";
 
 test("confusable pairs are well-formed", () => {
+  assert.ok(CONFUSABLE_PAIRS.length >= 250, `expected >= 250 curated Kaoyan confusable pairs, got ${CONFUSABLE_PAIRS.length}`);
   const seen = new Set<string>();
   for (const [a, b] of CONFUSABLE_PAIRS) {
     assert.notEqual(a, b);
@@ -19,6 +20,11 @@ test("confusablePartner resolves both directions", () => {
   assert.equal(confusablePartner("Subject"), "object");
   assert.equal(confusablePartner("maintain"), "reserve");
   assert.equal(confusablePartner("reserve"), "maintain");
+  assert.equal(confusablePartner("adapt"), "adopt");
+  assert.equal(confusablePartner("affect"), "effect");
+  assert.equal(confusablePartner("principal"), "principle");
+  assert.equal(confusablePartner("economic"), "economical");
+  assert.equal(confusablePartner("complement"), "compliment");
 });
 
 test("confusablePartner returns null for unpaired words", () => {

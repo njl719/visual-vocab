@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import shutil
@@ -11,6 +12,9 @@ LOCAL = ROOT / ".local"
 PUBLIC = ROOT / "public"
 CATALOG_OUT = PUBLIC / "redbook" / "catalog.json"
 ZIP_OUT = PUBLIC / "resources" / "vocab-media.zip"
+SAMPLE_UPGRADE_DIR = LOCAL / "image-audit" / "sample-upgrade-20261201"
+SEMANTIC_LEDGER = LOCAL / "image-audit" / "semantic-promo-20261201" / "approved-matches.json"
+NORMALIZED_GEN_DIR = LOCAL / "image-audit" / "semantic-promo-20261201" / "normalized"
 
 
 def replace_once(path: Path, old: str, new: str) -> None:
@@ -101,8 +105,44 @@ def package_sample() -> dict:
     return catalog
 
 
+def resolve_sample_image(word: dict, media_map: dict, ledger_by_seq: dict) -> tuple[Path, str]:
+    """Resolve the best verified illustration for a sample word (512x512 WebP first, legacy SVG fallback)."""
+    seq = int(word["seq"])
+    custom_webp = SAMPLE_UPGRADE_DIR / f"{seq:03d}-{word['word'].lower()}.webp"
+    if custom_webp.is_file():
+        return custom_webp, f"redbook/images/{seq:03d}.webp"
+
+    approved = ledger_by_seq.get(seq)
+    if approved:
+        if approved.get("source") == "designfuchen/word-atlas":
+            atlas_path = ROOT / approved["localPath"]
+            if atlas_path.is_file():
+                return atlas_path, f"redbook/images/{seq:03d}.webp"
+        normalized = NORMALIZED_GEN_DIR / f"{word['id']}.webp"
+        if normalized.is_file():
+            return normalized, f"redbook/images/{seq:03d}.webp"
+        direct = ROOT / approved["localPath"]
+        if direct.is_file() and direct.suffix.lower() == ".webp":
+            return direct, f"redbook/images/{seq:03d}.webp"
+
+    mapping = media_map.get(str(seq))
+    if not mapping:
+        raise RuntimeError(f"Missing media map for sample sequence {seq}")
+    image = LOCAL / mapping["image"]
+    if not image.is_file():
+        raise RuntimeError(f"Missing illustration: {image}")
+    return image, f"redbook/images/{seq:03d}.svg"
+
+
 def build_media_zip(catalog: dict) -> dict:
     media_map = read_json(LOCAL / "media-map.json")
+    ledger_by_seq: dict[int, dict] = {}
+    if SEMANTIC_LEDGER.is_file():
+        ledger = read_json(SEMANTIC_LEDGER)
+        for item in ledger.get("approved", []):
+            if item.get("sampleSeq") is not None:
+                ledger_by_seq[int(item["sampleSeq"])] = item
+
     topic_names = ["arts", "city", "daily", "economy", "education", "emotion", "environment", "government", "health", "history", "media", "nature", "science", "society", "sport", "technology", "thinking", "travel", "work"]
     brand_names = ["hero.webp", "empty.webp", "listen.webp", "typing.webp"] + ["topic-" + name + ".webp" for name in topic_names]
     cue_names = [
@@ -124,15 +164,19 @@ def build_media_zip(catalog: dict) -> dict:
             raise RuntimeError(f"Missing sound asset: {path}")
         assets.append((path, f"sfx/{name}.mp3"))
 
+    webp_images = 0
+    svg_images = 0
     for word in catalog["words"]:
         seq = word["seq"]
         mapping = media_map.get(str(seq))
         if not mapping:
             raise RuntimeError(f"Missing media map for sample sequence {seq}")
-        image = LOCAL / mapping["image"]
-        if not image.is_file():
-            raise RuntimeError(f"Missing illustration: {image}")
-        assets.append((image, f"redbook/images/{seq:03d}.svg"))
+        image, arcname = resolve_sample_image(word, media_map, ledger_by_seq)
+        if arcname.endswith(".webp"):
+            webp_images += 1
+        else:
+            svg_images += 1
+        assets.append((image, arcname))
         for accent in ("uk", "us"):
             audio = LOCAL / mapping[accent]
             if not audio.is_file():
@@ -148,6 +192,9 @@ def build_media_zip(catalog: dict) -> dict:
         "datasetId": catalog["id"],
         "wordCount": len(catalog["words"]),
         "imageCount": 100,
+        "imageFormat": "webp" if webp_images == 100 else ("mixed" if webp_images > 0 else "svg"),
+        "webpImageCount": webp_images,
+        "svgImageCount": svg_images,
         "pronunciationCount": 200,
         "brandAssetCount": len(brand_names),
         "soundEffectCount": len(cue_names) + len(ambience_names),
@@ -597,8 +644,27 @@ export function mediaUrl(path: string): string | null {
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--pack-only",
+        action="store_true",
+        help="Rebuild public/redbook/catalog.json and public/resources/vocab-media.zip without running source patches.",
+    )
+    args = parser.parse_args()
+
     catalog = package_sample()
     summary = build_media_zip(catalog)
+    if args.pack_only:
+        print(json.dumps({
+            "catalogPath": str(CATALOG_OUT),
+            "wordCount": len(catalog["words"]),
+            "uniqueIds": len({word["id"] for word in catalog["words"]}),
+            "catalogBytes": CATALOG_OUT.stat().st_size,
+            "mediaPack": summary,
+            "sourcePatches": "skipped (--pack-only)",
+        }, ensure_ascii=False, indent=2))
+        return
+
     patch_sources()
 
     for name in ["icon-180.png", "icon-192.png", "icon-512.png"]:

@@ -2,7 +2,7 @@ import type { Atlas, WordRef } from "../atlas/types";
 import { MEDIA } from "../atlas/types";
 import { confusablePartner } from "../lib/confusables";
 import { hashSeed, normalize, shuffle } from "../lib/text";
-import { isMastered, review, Rating, type Grade } from "./srs";
+import { isMastered, MASTERED_STABILITY, review, Rating, type Grade } from "./srs";
 import { bumpDay, dayKey, store, type ActiveSession, type IntroRating, type Progress, type QuizKind, type Settings, type Step } from "./store";
 
 export function dueIds(p: Progress, now = Date.now()) {
@@ -16,14 +16,63 @@ export function newToday(p: Progress) {
   return p.days[dayKey()]?.n ?? 0;
 }
 
-/** Next unseen words along the learning path, starting at the learner's level. */
+/** Reverse-calculate recommended daily new words from a target exam date (leaving buffer days for review). */
+export function recommendedDailyNew(
+  remainingWords: number,
+  examDate: string,
+  now = Date.now(),
+  bufferDays = 45,
+): { daily: number; daysUntilExam: number; studyDays: number } | null {
+  if (!examDate || !/^\d{4}-\d{2}-\d{2}$/.test(examDate)) return null;
+  const [y, m, d] = examDate.split("-").map(Number);
+  const target = new Date(y, m - 1, d, 23, 59, 59).getTime();
+  if (!Number.isFinite(target)) return null;
+  const daysUntilExam = Math.ceil((target - now) / 86_400_000);
+  if (daysUntilExam <= 0) return null;
+  const studyDays = Math.max(7, daysUntilExam - bufferDays);
+  const daily = remainingWords <= 0 ? 0 : Math.min(200, Math.max(10, Math.ceil(remainingWords / studyDays)));
+  return { daily, daysUntilExam, studyDays };
+}
+
+/** Next unseen words along the learning path: exam-sectioned catalogs prioritize Required words first without CEFR hiding. */
 export function nextNew(atlas: Atlas, p: Progress, settings: Settings, count: number) {
   const out: string[] = [];
+  const added = new Set<string>();
+  const push = (id: string) => {
+    if (out.length >= count || p.cards[id] || added.has(id)) return;
+    added.add(id);
+    out.push(id);
+  };
+  const isSectionedExam = atlas.topics[0]?.[0] === "required";
+  if (isSectionedExam) {
+    // Pass 1: all unseen Required words (topic 0) first regardless of CEFR, preserving high-yield polysemy coverage.
+    for (const w of atlas.words) {
+      if (out.length >= count) return out;
+      if (w.topic === 0) push(w.id);
+    }
+    // Pass 2: remaining sections starting at learner's CEFR preference, then backfill lower CEFR so no word is hidden.
+    for (let t = 1; t < Math.max(atlas.topics.length, 2); t++) {
+      for (const w of atlas.words) {
+        if (out.length >= count) return out;
+        if (w.topic === t && w.cefr >= settings.startLevel) push(w.id);
+      }
+      for (const w of atlas.words) {
+        if (out.length >= count) return out;
+        if (w.topic === t && w.cefr < settings.startLevel) push(w.id);
+      }
+    }
+    for (const w of atlas.words) {
+      if (out.length >= count) return out;
+      push(w.id);
+    }
+    return out;
+  }
+
   const pass = (from: number) => {
     for (const w of atlas.words) {
       if (out.length >= count) return;
-      if (w.cefr < from || p.cards[w.id] || out.includes(w.id)) continue;
-      out.push(w.id);
+      if (w.cefr < from) continue;
+      push(w.id);
     }
   };
   pass(settings.startLevel);
@@ -38,23 +87,108 @@ export function todayPlan(atlas: Atlas, p: Progress, s: Settings) {
   return { due, fresh, minutes: Math.max(1, Math.round(due.length * 0.25 + fresh.length * 0.9)) };
 }
 
-function quizKind(ref: WordRef, p: Progress, s: Settings, salt: number): QuizKind {
+export function quizKind(ref: WordRef, p: Progress, s: Settings, salt: number): QuizKind {
   const c = p.cards[ref.id];
   const hasImg = !!(ref.media & MEDIA.img);
+  const mute = !!s.muteMode;
   const roll = hashSeed(ref.id + salt) % 100;
+  const pickNonListen = (picWeight: number): QuizKind =>
+    hasImg && roll < picWeight ? "picture" : "meaning";
+
+  // 免拼写模式：全程 0% 拼写与看图默写，仅保留认义、看图选词（及非静音时的听辨）。
+  if (!s.spell) {
+    if (mute) return pickNonListen(!c || c.s < 2 ? 45 : 50);
+    if (!c || c.s < 2) {
+      if (hasImg && roll < 35) return "picture";
+      return roll < 80 ? "meaning" : "listen";
+    }
+    if (hasImg && roll < 40) return "picture";
+    return roll < 70 ? "meaning" : "listen";
+  }
+  // 含拼写模式：新词阶段禁用纯图无提示盲拼（recall），待记忆稳定度 >= 7 天后再启用。
   if (!c || c.s < 2) {
-    // 新词：先看图认词，再脱离词头只凭图回忆拼写。
-    if (hasImg && roll < 30) return "picture";
-    if (hasImg && roll < 55) return "recall";
+    if (mute) return pickNonListen(45);
+    if (hasImg && roll < 35) return "picture";
     return roll < 80 ? "meaning" : "listen";
   }
-  if (s.spell && (c.s >= 4 || roll < 35)) {
-    if (roll < 50) return "spell";
+  if (c.s >= 7) {
+    if (roll < 45) return "spell";
     if (hasImg && roll < 80) return "recall";
-    return hasImg ? "picture" : "listen";
+    return hasImg ? "picture" : mute ? "meaning" : "listen";
   }
-  if (hasImg && roll < 30) return "recall";
-  return roll < 65 ? "listen" : hasImg ? "picture" : "meaning";
+  if (c.s >= 4 || roll < 35) {
+    if (roll < 65) return "spell";
+    return hasImg ? "picture" : mute ? "meaning" : "listen";
+  }
+  if (mute) return pickNonListen(50);
+  return roll < 55 ? "listen" : hasImg ? "picture" : "meaning";
+}
+
+/** Rewrite remaining unanswered steps in an active session to honor no-spelling and mute-mode preferences. */
+export function convertSessionForPreferences(
+  atlas: Atlas,
+  session: ActiveSession,
+  prefs: { spell: boolean; muteMode: boolean },
+  seed = Date.now(),
+): ActiveSession {
+  const startIdx = session.pending ? session.index + 1 : session.index;
+  let changed = false;
+  const steps = session.steps.map((step, i) => {
+    if (i < startIdx) return step;
+    const banTyping = !prefs.spell && (step.kind === "spell" || step.kind === "recall");
+    const banListen = prefs.muteMode && step.kind === "listen";
+    if (!banTyping && !banListen) return step;
+    const ref = atlas.byId.get(step.id);
+    if (!ref) return step;
+    changed = true;
+    const kind: QuizKind = ref.media & MEDIA.img ? "picture" : "meaning";
+    return {
+      id: step.id,
+      kind,
+      ...(step.retry ? { retry: true } : {}),
+      options: distractors(atlas, ref, kind, seed + i),
+    };
+  });
+  return changed ? { ...session, steps } : session;
+}
+
+/** Rewrite remaining unanswered spell/recall steps in an active session to non-typing choices. */
+export function convertSessionToNoSpell(atlas: Atlas, session: ActiveSession, seed = Date.now()): ActiveSession {
+  return convertSessionForPreferences(atlas, session, { spell: false, muteMode: false }, seed);
+}
+
+/** Update spelling preference and immediately convert remaining typing steps when turning spelling off. */
+export function applySpellPreference(atlas: Atlas, enabled: boolean): boolean {
+  store.settings({ spell: enabled });
+  let converted = false;
+  if (!enabled) {
+    const muteMode = store.get().settings.muteMode;
+    store.progress((p) => {
+      if (!p.session || p.session.finished) return p;
+      const nextSession = convertSessionForPreferences(atlas, p.session, { spell: false, muteMode });
+      if (nextSession === p.session) return p;
+      converted = true;
+      return { ...p, session: nextSession };
+    });
+  }
+  return converted;
+}
+
+/** Update mute/library mode and immediately convert remaining listen steps when turning mute mode on. */
+export function applyMutePreference(atlas: Atlas, muted: boolean): boolean {
+  store.settings({ muteMode: muted });
+  let converted = false;
+  if (muted) {
+    const spell = store.get().settings.spell;
+    store.progress((p) => {
+      if (!p.session || p.session.finished) return p;
+      const nextSession = convertSessionForPreferences(atlas, p.session, { spell, muteMode: true });
+      if (nextSession === p.session) return p;
+      converted = true;
+      return { ...p, session: nextSession };
+    });
+  }
+  return converted;
 }
 
 /** Distractors that look plausible: same level, similar spelling or length, different meaning.
@@ -90,7 +224,7 @@ export function distractors(atlas: Atlas, ref: WordRef, kind: QuizKind, seed: nu
     return true;
   };
   const partnerWord = kind === "meaning" || kind === "picture" ? confusablePartner(ref.word) : null;
-  const partner = partnerWord ? pool.find((w) => normalize(w.word) === partnerWord) : undefined;
+  const partner = partnerWord ? (atlas.byWord?.get(partnerWord) ?? pool.find((w) => normalize(w.word) === partnerWord)) : undefined;
   if (partner) push(partner);
   for (const [, w] of scored) {
     if (picks.length === 3) break;
@@ -163,11 +297,61 @@ export function gradeFor(kind: QuizKind, correct: boolean, ms: number, hinted: b
   if (!correct) return Rating.Again;
   if (hinted) return Rating.Hard;
   const typed = kind === "spell" || kind === "recall";
-  const slow = typed ? 20000 : 9000;
-  const fast = typed ? 6000 : 2500;
+  const slow = typed ? 25000 : 15000;
   if (ms > slow) return Rating.Hard;
-  if (ms < fast && typed) return Rating.Easy;
   return Rating.Good;
+}
+
+/** Fast-track an already-known word during Intro: initialize mastered stability and drop its upcoming quiz in this batch. */
+export function skipIntroAsMastered(id: string) {
+  const { settings } = store.get();
+  const now = Date.now();
+  store.progress((p) => {
+    const sess = p.session;
+    if (!sess) return p;
+    const current = sess.steps[sess.index];
+    if (!current || current.kind !== "intro" || current.id !== id) return p;
+    const base = review(p.cards[id], Rating.Easy, now, settings.retention);
+    const minDue = now + MASTERED_STABILITY * 86_400_000;
+    const masteredCard = {
+      ...base,
+      st: 2 as const,
+      s: Math.max(base.s, MASTERED_STABILITY),
+      sd: Math.max(base.sd, MASTERED_STABILITY),
+      due: Math.max(base.due, minDue),
+    };
+    const steps = sess.steps.filter((step, idx) => idx <= sess.index || step.id !== id);
+    const next: Progress = {
+      ...p,
+      cards: { ...p.cards, [id]: masteredCard },
+      session: {
+        ...sess,
+        steps,
+        graded: { ...sess.graded, [id]: Rating.Easy },
+        selfRated: { ...(sess.selfRated ?? {}), [id]: "known" },
+      },
+    };
+    return bumpDay(next, { r: 1, c: 1, n: sess.newIds.includes(id) ? 1 : 0 });
+  });
+}
+
+/** Optional explicit learner override on a correct answer to mark a word Easy and extend its interval. */
+export function markFeedbackEasy(id: string) {
+  const { settings } = store.get();
+  const now = Date.now();
+  store.progress((p) => {
+    const sess = p.session;
+    if (!sess || !sess.pending?.correct || sess.graded[id] === Rating.Easy) return p;
+    const upgraded = review(p.cards[id], Rating.Easy, now, settings.retention);
+    return {
+      ...p,
+      cards: { ...p.cards, [id]: upgraded },
+      session: {
+        ...sess,
+        graded: { ...sess.graded, [id]: Rating.Easy },
+      },
+    };
+  });
 }
 
 /** Apply an answer. Only the first attempt for a word in a session updates memory and stats. */

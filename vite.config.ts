@@ -4,6 +4,42 @@ import fs from "node:fs";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 // Local-only content is never copied into dist or the public archive.
+const jsonCache = new Map<string, { mtimeMs: number; data: Record<string, unknown> }>();
+
+function readCachedJson<T extends Record<string, unknown>>(filePath: string): T | null {
+  try {
+    const stat = fs.statSync(filePath);
+    const hit = jsonCache.get(filePath);
+    if (hit && hit.mtimeMs === stat.mtimeMs) return hit.data as T;
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8")) as T;
+    jsonCache.set(filePath, { mtimeMs: stat.mtimeMs, data: parsed });
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function sendCachedStatic(
+  req: IncomingMessage,
+  res: ServerResponse,
+  file: string,
+  contentType: string,
+  cacheControl = "private, max-age=86400",
+) {
+  const stat = fs.statSync(file);
+  const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+  res.setHeader("Content-Type", contentType);
+  res.setHeader("Cache-Control", cacheControl);
+  res.setHeader("ETag", etag);
+  if (req.headers["if-none-match"] === etag) {
+    res.statusCode = 304;
+    res.end();
+    return;
+  }
+  res.setHeader("Content-Length", stat.size);
+  fs.createReadStream(file).pipe(res);
+}
+
 function localMedia(
   req: IncomingMessage,
   res: ServerResponse,
@@ -11,17 +47,31 @@ function localMedia(
 ) {
   const route = (req.url || "").split("?")[0];
   const root = path.resolve(".local");
+  // --- 强缓存本地 /atlas/ 缩略图、插画与音频，避免 Vite dev 默认 no-cache 导致滚动重下 ---
+  if (req.method === "GET" && /^\/atlas\/(thumb|img|audio)\//.test(route)) {
+    const rel = route.replace(/^\/+/, "");
+    const pubFile = path.resolve(process.env.VITE_PUBLIC_DIR || "public", rel);
+    const pubRoot = path.resolve(process.env.VITE_PUBLIC_DIR || "public", "atlas");
+    if (pubFile.startsWith(pubRoot + path.sep) && fs.existsSync(pubFile)) {
+      const ext = path.extname(pubFile).toLowerCase();
+      const mime = ext === ".webp" ? "image/webp" : ext === ".mp3" ? "audio/mpeg" : ext === ".png" ? "image/png" : "application/octet-stream";
+      if (mime === "audio/mpeg") res.setHeader("Accept-Ranges", "bytes");
+      sendCachedStatic(req, res, pubFile, mime, "public, max-age=86400, immutable");
+      return;
+    }
+  }
   // --- 扩充词发音：按稳定 ID 取源包音频（audio-map.json 由 build_audio_map.py 生成）---
   const audioById = route.match(/^\/local\/audio\/(rb27-[\w-]+)\/(uk|us)$/);
   if (req.method === "GET" && audioById) {
     try {
       const mapPath = path.join(root, "redbook-2027/audio-map.json");
-      if (!fs.existsSync(mapPath)) {
+      const audioMap = readCachedJson<Record<string, Record<string, string>>>(mapPath);
+      if (!audioMap) {
         res.statusCode = 404;
         res.end();
         return;
       }
-      const entry = JSON.parse(fs.readFileSync(mapPath, "utf8"))[audioById[1]];
+      const entry = audioMap[audioById[1]];
       const stored = entry?.[audioById[2]];
       const file = stored && path.join(root, "redbook-2027/unpacked", stored);
       if (!file || !fs.existsSync(file)) {
@@ -29,9 +79,25 @@ function localMedia(
         res.end();
         return;
       }
-      res.setHeader("Content-Type", "audio/mpeg");
-      res.setHeader("Cache-Control", "private, no-store");
-      fs.createReadStream(file).pipe(res);
+      res.setHeader("Accept-Ranges", "bytes");
+      sendCachedStatic(req, res, file, "audio/mpeg", "private, max-age=86400");
+    } catch {
+      res.statusCode = 500;
+      res.end();
+    }
+    return;
+  }
+  // --- 经过视觉与语义审核的本地生成插画（仅 DEV，不出 .local；开启 24h 私有缓存避免滚动反复重下）---
+  const visualApproved = route.match(/^\/local\/visual-approved\/(rb27-[\w-]+)\.webp$/);
+  if (req.method === "GET" && visualApproved) {
+    try {
+      const file = path.join(root, "image-audit/semantic-promo-20261201/normalized", `${visualApproved[1]}.webp`);
+      if (!fs.existsSync(file)) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      sendCachedStatic(req, res, file, "image/webp", "private, max-age=86400");
     } catch {
       res.statusCode = 500;
       res.end();
@@ -44,12 +110,13 @@ function localMedia(
   if (req.method === "GET" && consensus) {
     try {
       const ledgerPath = path.join(root, "visual-expansion/consensus-ledger.json");
-      if (!fs.existsSync(ledgerPath)) {
+      const ledger = readCachedJson<Record<string, { image?: string }>>(ledgerPath);
+      if (!ledger) {
         res.statusCode = 404;
         res.end();
         return;
       }
-      const entry = JSON.parse(fs.readFileSync(ledgerPath, "utf8"))[consensus[1]];
+      const entry = ledger[consensus[1]];
       const rel = entry?.image;
       // 账本路径相对项目根（.local 的上一级）
       const file = rel && path.join(root, "..", rel);
@@ -59,9 +126,8 @@ function localMedia(
         return;
       }
       const ext = path.extname(file).toLowerCase();
-      res.setHeader("Content-Type", ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/svg+xml");
-      res.setHeader("Cache-Control", "private, no-store");
-      fs.createReadStream(file).pipe(res);
+      const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/svg+xml";
+      sendCachedStatic(req, res, file, mime, "private, max-age=86400");
     } catch {
       res.statusCode = 500;
       res.end();
@@ -77,9 +143,8 @@ function localMedia(
       return;
     }
     const ext = path.extname(file).toLowerCase();
-    res.setHeader("Content-Type", ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/svg+xml");
-    res.setHeader("Cache-Control", "private, no-store");
-    fs.createReadStream(file).pipe(res);
+    const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/svg+xml";
+    sendCachedStatic(req, res, file, mime, "private, max-age=3600");
     return;
   }
   if (req.method === "GET" && route === "/local/qa-expansion/index.json") {

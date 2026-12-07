@@ -52,6 +52,7 @@ let saveTimer: number | undefined;
 let busy = false;
 let syncRequested = false;
 let applyingRemote = false;
+let authGeneration = 0;
 
 function publish(patch: Partial<CloudState>) {
   current = { ...current, ...patch };
@@ -85,57 +86,173 @@ function isConflict(error: unknown): boolean {
 }
 
 function wordAt(progress: Progress, id: string): number {
-  return progress.wordUpdatedAt?.[id] ?? progress.cards[id]?.last ?? progress.cards[id]?.seen ?? progress.updatedAt ?? 0;
+  return progress.wordUpdatedAt?.[id] ?? progress.cards[id]?.last ?? progress.cards[id]?.seen ?? 0;
 }
 
-function mergeProgress(local: Progress, remote: Progress): Progress {
-  const cards = { ...local.cards };
-  const bookmarks = new Set(local.bookmarks);
-  const imageFeedback = { ...local.imageFeedback };
-  const wordUpdatedAt = { ...local.wordUpdatedAt };
+function cardAt(progress: Progress, id: string): number {
+  return progress.cardUpdatedAt?.[id] ?? progress.cards[id]?.last ?? progress.cards[id]?.seen ?? progress.wordUpdatedAt?.[id] ?? 0;
+}
+
+function bookmarkAt(progress: Progress, id: string): number {
+  return progress.bookmarkUpdatedAt?.[id] ?? progress.wordUpdatedAt?.[id] ?? 0;
+}
+
+function feedbackAt(progress: Progress, id: string): number {
+  return progress.feedbackUpdatedAt?.[id] ?? progress.wordUpdatedAt?.[id] ?? 0;
+}
+
+function mistakeAt(progress: Progress, id: string, index: number): number {
+  const explicit = progress.mistakeUpdatedAt?.[id];
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) return explicit;
+  return Math.max(1, (progress.updatedAt || 1) - index);
+}
+
+export function mergeProgress(local: Progress, remote: Progress): Progress {
+  const localEpoch = local.resetEpoch ?? 0;
+  const remoteEpoch = remote.resetEpoch ?? 0;
+  const epoch = Math.max(localEpoch, remoteEpoch);
+  const localStale = epoch > localEpoch;
+  const remoteStale = epoch > remoteEpoch;
+
+  const cards: Progress["cards"] = {};
+  const cardUpdatedAt: Record<string, number> = {};
+  const bookmarks = new Set<string>();
+  const bookmarkUpdatedAt: Record<string, number> = {};
+  const imageFeedback: Progress["imageFeedback"] = {};
+  const feedbackUpdatedAt: Record<string, number> = {};
+  const wordUpdatedAt: Record<string, number> = {};
+
+  const localBookmarks = new Set(local.bookmarks);
+  const remoteBookmarks = new Set(remote.bookmarks);
+
   const ids = new Set([
     ...Object.keys(local.cards), ...Object.keys(remote.cards),
     ...local.bookmarks, ...remote.bookmarks,
     ...Object.keys(local.imageFeedback), ...Object.keys(remote.imageFeedback),
-    ...Object.keys(local.wordUpdatedAt), ...Object.keys(remote.wordUpdatedAt),
+    ...Object.keys(local.wordUpdatedAt ?? {}), ...Object.keys(remote.wordUpdatedAt ?? {}),
+    ...Object.keys(local.cardUpdatedAt ?? {}), ...Object.keys(remote.cardUpdatedAt ?? {}),
+    ...Object.keys(local.bookmarkUpdatedAt ?? {}), ...Object.keys(remote.bookmarkUpdatedAt ?? {}),
+    ...Object.keys(local.feedbackUpdatedAt ?? {}), ...Object.keys(remote.feedbackUpdatedAt ?? {}),
   ]);
 
   for (const id of ids) {
-    const localAt = wordAt(local, id);
-    const remoteAt = wordAt(remote, id);
-    if (remoteAt > localAt) {
-      if (remote.cards[id]) cards[id] = remote.cards[id]; else delete cards[id];
-      if (remote.bookmarks.includes(id)) bookmarks.add(id); else bookmarks.delete(id);
-      if (remote.imageFeedback[id]) imageFeedback[id] = remote.imageFeedback[id]; else delete imageFeedback[id];
-      wordUpdatedAt[id] = remoteAt;
-    } else if (remoteAt === localAt) {
-      if (remote.cards[id] && (!cards[id] || (remote.cards[id].last ?? remote.cards[id].seen) > (cards[id].last ?? cards[id].seen))) {
-        cards[id] = remote.cards[id];
+    // 1) FSRS card state (independent of bookmark/feedback edits)
+    const rawLocalCardAt = cardAt(local, id);
+    const rawRemoteCardAt = cardAt(remote, id);
+    const lCard = localStale && rawLocalCardAt < epoch ? undefined : local.cards[id];
+    const rCard = remoteStale && rawRemoteCardAt < epoch ? undefined : remote.cards[id];
+    const lCardAt = lCard ? rawLocalCardAt : 0;
+    const rCardAt = rCard ? rawRemoteCardAt : 0;
+    if (lCard && !rCard) {
+      cards[id] = lCard;
+      if (lCardAt) cardUpdatedAt[id] = lCardAt;
+    } else if (rCard && !lCard) {
+      cards[id] = rCard;
+      if (rCardAt) cardUpdatedAt[id] = rCardAt;
+    } else if (lCard && rCard) {
+      if (rCardAt > lCardAt) {
+        cards[id] = rCard;
+        cardUpdatedAt[id] = rCardAt;
+      } else if (lCardAt > rCardAt) {
+        cards[id] = lCard;
+        cardUpdatedAt[id] = lCardAt;
+      } else {
+        const pickRemote =
+          rCard.reps > lCard.reps ||
+          (rCard.reps === lCard.reps && (rCard.last ?? rCard.seen) > (lCard.last ?? lCard.seen));
+        cards[id] = pickRemote ? rCard : lCard;
+        if (lCardAt) cardUpdatedAt[id] = lCardAt;
       }
-      if (remote.bookmarks.includes(id)) bookmarks.add(id);
-      if (remote.imageFeedback[id] && !imageFeedback[id]) imageFeedback[id] = remote.imageFeedback[id];
-      if (remoteAt) wordUpdatedAt[id] = remoteAt;
-    } else if (localAt) {
-      wordUpdatedAt[id] = localAt;
+    }
+
+    // 2) Bookmark state (independent timestamp)
+    const rawLocalBmAt = bookmarkAt(local, id);
+    const rawRemoteBmAt = bookmarkAt(remote, id);
+    const lBmValid = !(localStale && rawLocalBmAt < epoch);
+    const rBmValid = !(remoteStale && rawRemoteBmAt < epoch);
+    const lBmAt = lBmValid ? rawLocalBmAt : 0;
+    const rBmAt = rBmValid ? rawRemoteBmAt : 0;
+    const lHasBm = lBmValid && localBookmarks.has(id);
+    const rHasBm = rBmValid && remoteBookmarks.has(id);
+    if (rBmAt > lBmAt) {
+      if (rHasBm) bookmarks.add(id);
+      bookmarkUpdatedAt[id] = rBmAt;
+    } else if (lBmAt > rBmAt) {
+      if (lHasBm) bookmarks.add(id);
+      bookmarkUpdatedAt[id] = lBmAt;
+    } else {
+      if (lHasBm || rHasBm) bookmarks.add(id);
+      if (lBmAt) bookmarkUpdatedAt[id] = lBmAt;
+    }
+
+    // 3) Image quality feedback (independent timestamp)
+    const rawLocalFbAt = feedbackAt(local, id);
+    const rawRemoteFbAt = feedbackAt(remote, id);
+    const lFb = localStale && rawLocalFbAt < epoch ? undefined : local.imageFeedback[id];
+    const rFb = remoteStale && rawRemoteFbAt < epoch ? undefined : remote.imageFeedback[id];
+    const lFbAt = lFb || (local.feedbackUpdatedAt?.[id] && !localStale) ? rawLocalFbAt : 0;
+    const rFbAt = rFb || (remote.feedbackUpdatedAt?.[id] && !remoteStale) ? rawRemoteFbAt : 0;
+    if (rFbAt > lFbAt) {
+      if (rFb) imageFeedback[id] = rFb;
+      feedbackUpdatedAt[id] = rFbAt;
+    } else if (lFbAt > rFbAt) {
+      if (lFb) imageFeedback[id] = lFb;
+      feedbackUpdatedAt[id] = lFbAt;
+    } else {
+      const fb = lFb ?? rFb;
+      if (fb) imageFeedback[id] = fb;
+      if (lFbAt) feedbackUpdatedAt[id] = lFbAt;
+    }
+
+    const bestAt = Math.max(cardUpdatedAt[id] ?? 0, bookmarkUpdatedAt[id] ?? 0, feedbackUpdatedAt[id] ?? 0);
+    if (bestAt > 0) wordUpdatedAt[id] = bestAt;
+  }
+
+  const days: Progress["days"] = localStale ? {} : { ...local.days };
+  if (!remoteStale) {
+    for (const [day, stat] of Object.entries(remote.days)) {
+      const previous = days[day];
+      days[day] = previous
+        ? { n: Math.max(previous.n, stat.n), r: Math.max(previous.r, stat.r), c: Math.max(previous.c, stat.c), t: Math.max(previous.t, stat.t) }
+        : stat;
     }
   }
 
-  const days = { ...local.days };
-  for (const [day, stat] of Object.entries(remote.days)) {
-    const previous = days[day];
-    days[day] = previous
-      ? { n: Math.max(previous.n, stat.n), r: Math.max(previous.r, stat.r), c: Math.max(previous.c, stat.c), t: Math.max(previous.t, stat.t) }
-      : stat;
+  const typing = new Map<string, Progress["typing"][number]>();
+  for (const item of [...local.typing, ...remote.typing]) {
+    if (item.at < epoch) continue;
+    typing.set(item.at + ":" + item.mode, item);
   }
 
-  const typing = new Map<string, Progress["typing"][number]>();
-  for (const item of [...local.typing, ...remote.typing]) typing.set(item.at + ":" + item.mode, item);
-  const mistakes = [...new Set([...local.mistakes, ...remote.mistakes])].slice(-300);
-  let session = local.session;
-  if (!session || (remote.session && (
-    remote.session.started > session.started ||
-    (remote.session.id === session.id && remote.session.index > session.index)
-  ))) session = remote.session;
+  // Deterministic, commutative newest-first mistake list capped at 300.
+  const mistakeTimes = new Map<string, number>();
+  local.mistakes.forEach((id, idx) => {
+    const at = mistakeAt(local, id, idx);
+    if (localStale && at < epoch) return;
+    mistakeTimes.set(id, Math.max(mistakeTimes.get(id) ?? 0, at));
+  });
+  remote.mistakes.forEach((id, idx) => {
+    const at = mistakeAt(remote, id, idx);
+    if (remoteStale && at < epoch) return;
+    mistakeTimes.set(id, Math.max(mistakeTimes.get(id) ?? 0, at));
+  });
+  const mistakes = [...mistakeTimes.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 300)
+    .map(([id]) => id);
+  const mistakeUpdatedAt: Record<string, number> = {};
+  for (const id of mistakes) {
+    const at = mistakeTimes.get(id);
+    if (at) mistakeUpdatedAt[id] = at;
+  }
+
+  const lSession = local.session && local.session.started >= epoch ? local.session : null;
+  const rSession = remote.session && remote.session.started >= epoch ? remote.session : null;
+  let session = lSession;
+  if (!session || (rSession && (
+    rSession.started > session.started ||
+    (rSession.id === session.id && rSession.index > session.index)
+  ))) session = rSession;
 
   return {
     ...local,
@@ -143,11 +260,16 @@ function mergeProgress(local: Progress, remote: Progress): Progress {
     bookmarks: [...bookmarks],
     imageFeedback,
     wordUpdatedAt,
+    cardUpdatedAt,
+    bookmarkUpdatedAt,
+    feedbackUpdatedAt,
+    mistakeUpdatedAt,
+    resetEpoch: epoch,
     days,
     typing: [...typing.values()].sort((a, b) => a.at - b.at).slice(-500),
     mistakes,
     session,
-    updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
+    updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0, epoch),
   };
 }
 
@@ -213,8 +335,9 @@ function payload() {
   };
 }
 
-async function readRemote(datasetId: string) {
+async function readRemote(datasetId: string, gen: number) {
   const response = await api.get("/api/progress");
+  if (gen !== authGeneration) return;
   const data = response.data as CloudReply;
   const words = data.progress?.words ?? {};
   const snapshot = parseSnapshot(words, datasetId);
@@ -227,6 +350,7 @@ async function readRemote(datasetId: string) {
   const remoteSettingsAt = snapshot?.settingsAt ?? 0;
   const mergedProgress = mergeProgress(local.progress, remoteProgress);
   const mergedSettings = remoteSettingsAt > local.settingsUpdatedAt ? remoteSettings : local.settings;
+  if (gen !== authGeneration) return;
   applyingRemote = true;
   store.restore(mergedProgress, mergedSettings, Math.max(local.settingsUpdatedAt, remoteSettingsAt));
   applyingRemote = false;
@@ -235,6 +359,8 @@ async function readRemote(datasetId: string) {
 
 async function writeRemote(retryConflict = true, mergeFirst = false): Promise<void> {
   if (!current.user) return;
+  const gen = authGeneration;
+  const uid = current.user.userId;
   if (busy) {
     syncRequested = true;
     return;
@@ -250,19 +376,25 @@ async function writeRemote(retryConflict = true, mergeFirst = false): Promise<vo
     message: mergeFirst ? "正在合并其他设备的学习记录…" : "正在保存学习进度…",
   });
   try {
-    if (mergeFirst) await readRemote(store.get().progress.datasetId);
+    if (mergeFirst) await readRemote(store.get().progress.datasetId, gen);
+    if (gen !== authGeneration || current.user?.userId !== uid) return;
     try {
       const response = await api.put("/api/progress", payload());
+      if (gen !== authGeneration || current.user?.userId !== uid) return;
       const data = response.data as { revision?: number };
       publish({ revision: data.revision ?? current.revision + 1, status: "synced", message: "已同步到云端 · " + (current.user.email || "当前账号") });
     } catch (error) {
+      if (gen !== authGeneration || current.user?.userId !== uid) return;
       if (!retryConflict || !isConflict(error)) throw error;
-      await readRemote(store.get().progress.datasetId);
+      await readRemote(store.get().progress.datasetId, gen);
+      if (gen !== authGeneration || current.user?.userId !== uid) return;
       const response = await api.put("/api/progress", payload());
+      if (gen !== authGeneration || current.user?.userId !== uid) return;
       const data = response.data as { revision?: number };
       publish({ revision: data.revision ?? current.revision + 1, status: "synced", message: "已合并并同步 · " + (current.user.email || "当前账号") });
     }
   } catch (error) {
+    if (gen !== authGeneration) return;
     if (isFull(error)) {
       publish({ status: "full", message: "试用名额已满（最多 30 个账号）。本地学习记录仍然保留。" });
     } else {
@@ -270,9 +402,11 @@ async function writeRemote(retryConflict = true, mergeFirst = false): Promise<vo
     }
   } finally {
     busy = false;
-    if (syncRequested) {
+    if (syncRequested && gen === authGeneration && current.user?.userId === uid) {
       syncRequested = false;
       window.setTimeout(() => void syncNow(), 0);
+    } else {
+      syncRequested = false;
     }
   }
 }
@@ -328,20 +462,26 @@ function stopWatching() {
 
 export async function startCloudSync(datasetId: string): Promise<void> {
   if (startup) return startup;
+  const gen = ++authGeneration;
   startup = (async () => {
     try {
       const user = await auth.getUser();
+      if (gen !== authGeneration) return;
       if (!user) {
         publish({ ready: true, user: null, status: "local", message: "本地学习模式。登录后可在电脑、手机和平板间同步进度。" });
         return;
       }
+      store.useDataset(datasetId, user.userId);
       publish({ user, status: "syncing", message: "正在连接云端…" });
       await api.post("/api/join", {});
-      await readRemote(datasetId);
+      if (gen !== authGeneration) return;
+      await readRemote(datasetId, gen);
+      if (gen !== authGeneration) return;
       publish({ ready: true, user, status: "synced", message: "账号已连接，学习记录正在同步。" });
       watchStore();
       await writeRemote(false);
     } catch (error) {
+      if (gen !== authGeneration) return;
       if (isFull(error)) {
         publish({ ready: true, status: "full", message: "试用名额已满（最多 30 个账号）。本地学习记录仍然保留。" });
       } else {
@@ -362,9 +502,18 @@ export async function signIn(): Promise<void> {
 
 export async function signOut(): Promise<void> {
   try {
-    await auth.signOut();
+    authGeneration++;
     stopWatching();
     window.clearTimeout(saveTimer);
+    syncRequested = false;
+    startup = null;
+    store.clearActiveMemory();
+    try {
+      localStorage.removeItem("word-atlas:offline-entitlement:v1");
+    } catch {
+      // Ignore storage removal errors.
+    }
+    await auth.signOut();
     // Reload so the in-memory full catalogue is replaced by the public 100-word sample.
     // The full IndexedDB cache remains inaccessible until the next account passes /api/join.
     window.location.reload();

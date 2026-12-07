@@ -53,7 +53,8 @@ export function Today() {
   const doneToday = today?.r ?? 0;
 
   const start = (opts?: { reviewOnly?: boolean; extra?: number }) => {
-    if (!active) {
+    const forceNew = Boolean(opts?.reviewOnly || opts?.extra);
+    if (!active || forceNew) {
       const s = buildSession(atlas, progress, opts?.extra ? { ...settings, dailyNew: (today?.n ?? 0) + opts.extra } : settings, { reviewOnly: opts?.reviewOnly });
       if (!s.steps.length) return;
       store.progress((p) => ({ ...p, session: s }));
@@ -121,7 +122,16 @@ export function Today() {
           {teaser.length > 0 && (
             <div className="teaser" aria-label="今天将遇见的新词">
               {teaser.map((w, i) => (
-                <Illustration key={w.id} src={atlas.img(w, "thumb")} word={w.word} topic={w.topic} className={`teaser-${i}`} />
+                <button
+                  key={w.id}
+                  type="button"
+                  className={`teaser-btn teaser-${i}`}
+                  onClick={() => openWord(w.id)}
+                  title={`${w.word} · ${w.zh}`}
+                  aria-label={`查看 ${w.word}（${w.zh}）`}
+                >
+                  <Illustration src={atlas.img(w, "thumb")} word={w.word} topic={w.topic} />
+                </button>
               ))}
               <span>今天会遇见它们</span>
             </div>
@@ -310,6 +320,12 @@ function LevelPath() {
   );
 }
 
+const TOPIC_ART_ALIAS: Record<string, string> = {
+  required: "education",
+  basic: "daily",
+  extra: "science",
+};
+
 function Topics() {
   const atlas = useAtlas();
   const counts = useMemo(() => {
@@ -326,17 +342,21 @@ function Topics() {
         </button>
       </div>
       <ul className="topic-tiles">
-        {atlas.topics.map(([key, name], i) => (
-          <li key={key}>
-            <button onClick={() => go({ page: "atlas", topic: key })}>
-              <img src={mediaUrl("brand/topic-" + key + ".webp") ?? undefined} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
-              <span>
-                <b>{name}</b>
-                <small>{counts[i]} 个词</small>
-              </span>
-            </button>
-          </li>
-        ))}
+        {atlas.topics.map(([key, name], i) => {
+          const artKey = TOPIC_ART_ALIAS[key] ?? key;
+          const artSrc = mediaUrl("brand/topic-" + artKey + ".webp") ?? mediaUrl("brand/topic-thinking.webp");
+          return (
+            <li key={key}>
+              <button onClick={() => go({ page: "atlas", topic: key })}>
+                {artSrc && <img src={artSrc} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}
+                <span>
+                  <b>{name}</b>
+                  <small>{counts[i]} 个词</small>
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

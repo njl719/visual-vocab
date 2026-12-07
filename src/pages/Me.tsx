@@ -1,6 +1,11 @@
-import { Download, RotateCcw, Upload } from "lucide-react";
+import { ArrowRight, Download, RotateCcw, Upload, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
+import { MEDIA } from "../atlas/types";
+import { play } from "../lib/audio";
+import { IS_PUBLIC_FULL_SITE } from "../config";
+import { go } from "../lib/router";
+import { applyMutePreference, applySpellPreference, recommendedDailyNew } from "../store/session";
 import { isMastered } from "../store/srs";
 import { dayKey, exportBackup, importBackup, resetProgress, store, useStore, type Settings } from "../store/store";
 import { toast } from "../ui/Toast";
@@ -38,6 +43,30 @@ export function Me() {
     return { learned: cards.length, mastered: cards.filter(isMastered).length, reviews: r, accuracy: r ? Math.round((c / r) * 100) : 0, minutes: Math.round(t / 60), forecast };
   }, [progress]);
 
+  const sections = useMemo(() => {
+    if (atlas.topics.length === 0 || atlas.topics.length > 6) return [];
+    const rows = atlas.topics.map(([key, name]) => ({
+      key,
+      name,
+      total: 0,
+      illustrated: 0,
+      learned: 0,
+      mastered: 0,
+    }));
+    for (const w of atlas.words) {
+      const s = rows[w.topic];
+      if (!s) continue;
+      s.total++;
+      if (w.media & MEDIA.img) s.illustrated++;
+      const c = progress.cards[w.id];
+      if (c) {
+        s.learned++;
+        if (isMastered(c)) s.mastered++;
+      }
+    }
+    return rows;
+  }, [atlas, progress.cards]);
+
   useEffect(() => {
     let active = true;
     void readOfflineCacheStatus().then((status) => {
@@ -65,6 +94,17 @@ export function Me() {
   };
 
   const set = (patch: Partial<Settings>) => store.settings(patch);
+  const testPronunciation = (accent = settings.accent, rate = settings.speechRate) => {
+    const alt = accent === "uk" ? "us" : "uk";
+    const sample = atlas.words.find((w) => atlas.audio(w, accent)) ?? atlas.words[0];
+    if (sample) {
+      void play(atlas.audio(sample, accent), sample.word, accent, rate, {
+        fallbackUrls: [atlas.audio(sample, alt)],
+      });
+    } else {
+      void play(null, "serendipity", accent, rate);
+    }
+  };
   const download = () => {
     const blob = new Blob([exportBackup()], { type: "application/json" });
     const a = document.createElement("a");
@@ -79,6 +119,11 @@ export function Me() {
     toast(r.ok ? `已恢复 ${r.cards} 个词的记忆` : r.error, r.ok ? "ok" : "warn");
   };
   const maxF = Math.max(1, ...stats.forecast);
+  const remainingNew = Math.max(0, atlas.count - stats.learned);
+  const examPlan = useMemo(
+    () => recommendedDailyNew(remainingNew, settings.examDate),
+    [remainingNew, settings.examDate],
+  );
 
   return (
     <div className="page me">
@@ -87,7 +132,7 @@ export function Me() {
         <h1 className="display">你的星空</h1>
       </header>
 
-      <section className="stat-strip">
+      <dl className="stat-strip" aria-label="学习统计">
         <div>
           <dt>连续学习</dt>
           <dd>
@@ -117,7 +162,7 @@ export function Me() {
             <small>分钟</small>
           </dd>
         </div>
-      </section>
+      </dl>
 
       <div className="me-grid">
         <section className="panel">
@@ -139,15 +184,81 @@ export function Me() {
           </ol>
         </section>
 
+        {sections.length > 0 && (
+          <section className="panel me-sections">
+            <div className="panel-head">
+              <h3 className="eyebrow">分册配图与掌握进度</h3>
+              <span className="muted">
+                共 {atlas.illustrated.toLocaleString()} / {atlas.count.toLocaleString()} 词有插图（{Math.round((atlas.illustrated / Math.max(1, atlas.count)) * 100)}%）
+              </span>
+            </div>
+            <ul className="me-section-list">
+              {sections.map((s) => {
+                const illoPct = s.total ? Math.round((s.illustrated / s.total) * 100) : 0;
+                const learnPct = s.total ? Math.round((s.learned / s.total) * 100) : 0;
+                return (
+                  <li key={s.key}>
+                    <button type="button" className="me-section-row" onClick={() => go({ page: "atlas", topic: s.key })}>
+                      <div className="me-section-head">
+                        <b>{s.name}</b>
+                        <span>
+                          已学 {s.learned.toLocaleString()} / {s.total.toLocaleString()}
+                          {s.mastered > 0 ? ` · 掌握 ${s.mastered}` : ""}
+                          <ArrowRight size={14} />
+                        </span>
+                      </div>
+                      <div className="section-bar" aria-hidden="true">
+                        <span className="section-bar-illo" style={{ width: `${illoPct}%` }} />
+                        {learnPct > 0 && <span className="section-bar-learn" style={{ width: `${learnPct}%` }} />}
+                      </div>
+                      <small className="muted">插图覆盖 {s.illustrated.toLocaleString()} / {s.total.toLocaleString()}（{illoPct}%）</small>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+
         <section className="panel settings">
           <h3 className="eyebrow">学习设置</h3>
-          <Field label="每日新词" hint="复习不设上限，算法只安排快要遗忘的词。">
+          <Field label="每日新词" hint="复习不设上限，必考词优先出词；支持考研高频刷词配速。">
             <div className="segmented">
-              {[5, 10, 15, 20, 30].map((n) => (
+              {[10, 20, 30, 50, 80].map((n) => (
                 <button key={n} className={settings.dailyNew === n ? "is-on" : ""} onClick={() => set({ dailyNew: n })}>
                   {n}
                 </button>
               ))}
+            </div>
+          </Field>
+          <Field
+            label="目标考试日期（可选）"
+            hint={
+              examPlan
+                ? `距考试还有 ${examPlan.daysUntilExam} 天（预留 45 天考前冲刺，共 ${examPlan.studyDays} 天刷完剩余 ${remainingNew.toLocaleString()} 词），建议每天新学 ${examPlan.daily} 词。`
+                : "填写考研日期后，自动反推每日新词配速（默认预留 45 天考前总复习）。"
+            }
+          >
+            <div className="me-exam-row">
+              <input
+                type="date"
+                className="date-input"
+                value={settings.examDate}
+                onChange={(e) => set({ examDate: e.target.value })}
+                aria-label="目标考试日期"
+              />
+              {examPlan && examPlan.daily > 0 && settings.dailyNew !== examPlan.daily && (
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => {
+                    set({ dailyNew: examPlan.daily });
+                    toast(`已将每日新词调整为 ${examPlan.daily} 词`);
+                  }}
+                >
+                  套用 {examPlan.daily} 词/天
+                </button>
+              )}
             </div>
           </Field>
           <Field label="从哪个难度开始" hint="跳过已经熟悉的低级别词。">
@@ -168,14 +279,45 @@ export function Me() {
               ))}
             </div>
           </Field>
-          <Field label="发音">
+          <Field label="发音" hint="随时也可在顶部工具栏一键切换英美发音。">
+            <div className="me-accent-row">
+              <div className="segmented">
+                <button type="button" className={settings.accent === "uk" ? "is-on" : ""} onClick={() => set({ accent: "uk" })} aria-pressed={settings.accent === "uk"}>
+                  英式
+                </button>
+                <button type="button" className={settings.accent === "us" ? "is-on" : ""} onClick={() => set({ accent: "us" })} aria-pressed={settings.accent === "us"}>
+                  美式
+                </button>
+              </div>
+              <button type="button" className="chip-btn" onClick={() => testPronunciation()} title="按当前口音与语速试听">
+                <Volume2 size={14} /> 试听
+              </button>
+            </div>
+          </Field>
+          <Field label="朗读语速" hint="适合听写或跟读时放慢语速，默认 1.0× 标准。">
             <div className="segmented">
-              <button className={settings.accent === "uk" ? "is-on" : ""} onClick={() => set({ accent: "uk" })}>
-                英式
-              </button>
-              <button className={settings.accent === "us" ? "is-on" : ""} onClick={() => set({ accent: "us" })}>
-                美式
-              </button>
+              {([
+                [0.75, "0.75×"],
+                [0.9, "0.9×"],
+                [1, "1.0×"],
+                [1.15, "1.15×"],
+              ] as const).map(([rate, label]) => {
+                const active = Math.abs(settings.speechRate - rate) < 0.01;
+                return (
+                  <button
+                    key={rate}
+                    type="button"
+                    className={active ? "is-on" : ""}
+                    onClick={() => {
+                      set({ speechRate: rate });
+                      testPronunciation(settings.accent, rate);
+                    }}
+                    aria-pressed={active}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </Field>
           <Field label="外观">
@@ -196,22 +338,38 @@ export function Me() {
           <Toggle label="自动播放发音" on={settings.autoplay} set={(v) => set({ autoplay: v })} />
           <Toggle label="界面音效" on={settings.sfx} set={(v) => set({ sfx: v })} />
           <Toggle label="开屏动画（每天一次）" on={settings.splash} set={(v) => set({ splash: v })} />
-          <Toggle label="复习时加入拼写题" on={settings.spell} set={(v) => set({ spell: v })} />
+          <Toggle
+            label="静音 / 图书馆模式"
+            hint="开启后自动静音并把听音辨词题替换为认义/看图题，适合自习室无耳机刷词。"
+            on={settings.muteMode}
+            set={(v) => {
+              const converted = applyMutePreference(atlas, v);
+              if (v && converted) toast("已开启图书馆静音模式，本轮剩余听辨题已转为选择题");
+            }}
+          />
+          <Toggle
+            label="学习与复习中加入拼写题"
+            hint="关闭后全程仅做认义、看图与听辨选择题，跳过拼写与看图默写，适合考研快速刷词。"
+            on={settings.spell}
+            set={(v) => {
+              const converted = applySpellPreference(atlas, v);
+              if (!v && converted) toast("已切换为免拼写模式，当前会话剩余拼写题已转为选择题");
+            }}
+          />
           {atlas.count >= 6529 ? (
             <Field
               label="当前词库"
               hint={
-                "已加载 " + atlas.count.toLocaleString() + " 词；" +
-                (atlas.sourceStats?.githubImagesApproved ?? 0).toLocaleString() + " 张 GitHub 配图通过语义审核，" +
-                (atlas.sourceStats?.githubImagesPending ?? 0).toLocaleString() + " 张仍待审核。"
+                "已加载 " + atlas.count.toLocaleString() + " 词 · " +
+                atlas.illustrated.toLocaleString() + " 张记忆插图 · " +
+                atlas.examples.toLocaleString() + " 条双语例句，支持英美发音与 FSRS 间隔复习。"
               }
             >
-              <p className="muted">2027 红宝书 · {atlas.count.toLocaleString()} 词</p>
-              <p className="muted">释义仍待逐条复核：{(atlas.sourceStats?.meaningStatus.extracted ?? 0).toLocaleString()} 条。</p>
+              <p className="muted">2027 考研英语词库 · {atlas.count.toLocaleString()} 词</p>
             </Field>
           ) : (
             <Field label="当前词库" hint="当前是 100 词体验样板；登录后解锁完整 6,529 词。">
-              <p className="muted">2027 红宝书 · 100 词体验版</p>
+              <p className="muted">2027 考研英语词库 · 100 词体验版</p>
             </Field>
           )}
           {import.meta.env.DEV && (
@@ -243,39 +401,49 @@ export function Me() {
             </button>
           </div>
           <p className="muted">
-            {import.meta.env.DEV
-              ? "本机开发预览的完整 6,529 词词库会自动保存到 IndexedDB；线上版本在首次成功登录后缓存完整词库。离线包按钮负责缓存应用壳和 100 词样板媒体。GitHub 配图与开放词库音频需要联网。"
-              : "完整 6,529 词词库在首次成功登录后会自动保存到本机 IndexedDB；离线包按钮负责缓存应用壳和 100 词样板媒体。GitHub 配图与开放词库音频需要联网，离线仍可浏览已缓存词条并记录学习进度。"}
+            {IS_PUBLIC_FULL_SITE
+              ? "完整 6,529 词词库在首次打开后会自动缓存到本机 IndexedDB；离线包按钮负责缓存应用壳与基础媒体资源。浏览过的插图与音频会自动进入本地缓存，断网也可继续复习并记录进度。"
+              : import.meta.env.DEV
+                ? "本机开发预览的完整 6,529 词词库会自动保存到 IndexedDB；离线包按钮负责缓存应用壳和基础媒体。"
+                : "完整 6,529 词词库在首次成功登录后会自动保存到本机 IndexedDB；离线包按钮负责缓存应用壳和基础媒体。浏览过的配图与音频会自动缓存，离线仍可继续复习。"}
           </p>
           <p className="muted">
-            手机安装：Android Chrome 菜单 → 安装应用；iPhone / iPad Safari 分享 → 添加到主屏幕。网站和安装版使用同一地址，登录同一个 Google 或 X 账号后会自动合并学习进度。
+            {IS_PUBLIC_FULL_SITE
+              ? "手机安装：可直接在「关于」页下载 Android APK，或使用浏览器「添加到主屏幕 / 安装应用」作为 PWA 使用；学习记录支持随时导出 JSON 备份并在多设备间导入。"
+              : "手机安装：Android Chrome 菜单 → 安装应用；iPhone / iPad Safari 分享 → 添加到主屏幕。网站和安装版使用同一地址，登录同一个 Google 或 X 账号后会自动合并学习进度。"}
           </p>
           {offlineError && <p className="warn-text">{offlineError}</p>}
         </section>
 
-        <section className="panel">
-          <h3 className="eyebrow">账号与跨设备同步</h3>
-          <p className="muted">{cloud.message}</p>
-          {cloud.user ? (
-            <div className="data-actions">
-              <button className="btn btn-primary" onClick={() => void syncNow()} disabled={cloud.status === "syncing"}>
-                {cloud.status === "syncing" ? "正在同步…" : "立即同步"}
+        {!IS_PUBLIC_FULL_SITE && (
+          <section className="panel">
+            <h3 className="eyebrow">账号与跨设备同步</h3>
+            <p className="muted">{cloud.message}</p>
+            {cloud.user ? (
+              <div className="data-actions">
+                <button className="btn btn-primary" onClick={() => void syncNow()} disabled={cloud.status === "syncing"}>
+                  {cloud.status === "syncing" ? "正在同步…" : "立即同步"}
+                </button>
+                <button className="btn btn-ghost" onClick={() => void signOut()}>
+                  退出登录
+                </button>
+              </div>
+            ) : (
+              <button className="btn btn-primary" onClick={() => void signIn()} disabled={!cloud.ready || cloud.status === "checking"}>
+                {cloud.status === "checking" ? "正在检查账号…" : "登录并开启跨设备同步"}
               </button>
-              <button className="btn btn-ghost" onClick={() => void signOut()}>
-                退出登录
-              </button>
-            </div>
-          ) : (
-            <button className="btn btn-primary" onClick={() => void signIn()} disabled={!cloud.ready || cloud.status === "checking"}>
-              {cloud.status === "checking" ? "正在检查账号…" : "登录并开启跨设备同步"}
-            </button>
-          )}
-          <p className="muted">登录后，FSRS 记忆卡、收藏、学习统计和设置会在同一账号的设备间合并。试用版最多开放 30 个账号；退出登录不会删除本地记录。</p>
-        </section>
+            )}
+            <p className="muted">登录后，FSRS 记忆卡、收藏、学习统计和设置会在同一账号的设备间合并。退出登录不会删除本地记录。</p>
+          </section>
+        )}
 
         <section className="panel">
           <h3 className="eyebrow">数据</h3>
-          <p className="muted">本地记录始终优先保留。可导出 JSON 备份；登录后还可通过云端账号在电脑、手机和平板间同步。</p>
+          <p className="muted">
+            {IS_PUBLIC_FULL_SITE
+              ? "学习记录默认保存在当前浏览器本地，无需注册账号；可随时导出 JSON 备份文件，在新手机或电脑上一键导入恢复。"
+              : "本地记录始终优先保留。可导出 JSON 备份；登录后还可通过云端账号在电脑、手机和平板间同步。"}
+          </p>
           {saveError && <p className="warn-text">浏览器拒绝保存（可能是隐私模式或空间已满）。请尽快导出备份。</p>}
           <div className="data-actions">
             <button className="btn btn-ghost" onClick={download}>
@@ -315,10 +483,13 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-function Toggle({ label, on, set }: { label: string; on: boolean; set: (v: boolean) => void }) {
+function Toggle({ label, hint, on, set }: { label: string; hint?: string; on: boolean; set: (v: boolean) => void }) {
   return (
     <label className="field toggle">
-      <b>{label}</b>
+      <div>
+        <b>{label}</b>
+        {hint && <small>{hint}</small>}
+      </div>
       <input type="checkbox" role="switch" checked={on} onChange={(e) => set(e.target.checked)} />
       <span className="switch" aria-hidden="true" />
     </label>

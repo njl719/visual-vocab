@@ -1,14 +1,26 @@
-import { ArrowRight, Check, Lightbulb, RotateCcw, Share2, Volume2, X } from "lucide-react";
+import { ArrowRight, Check, FastForward, Keyboard, Lightbulb, RotateCcw, Share2, Sparkles, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import type { Entry, WordRef } from "../atlas/types";
-import { play, stopAudio } from "../lib/audio";
+import { getPlaybackState, play, playSequence, playSlow, preloadAudio, stopAudio, subscribePlayback } from "../lib/audio";
 import { burst } from "../lib/burst";
+import { buildImageFallbackUrl, prefetchImagesBounded } from "../lib/media";
 import { cue } from "../lib/sound";
-import { go } from "../lib/router";
+import { go, openWord } from "../lib/router";
 import { gap, normalize } from "../lib/text";
 import { confusablePartner } from "../lib/confusables";
-import { answer, advance, buildSession, gradeFor, rateIntro, sessionStats } from "../store/session";
+import {
+  answer,
+  advance,
+  applyMutePreference,
+  applySpellPreference,
+  buildSession,
+  gradeFor,
+  markFeedbackEasy,
+  rateIntro,
+  sessionStats,
+  skipIntroAsMastered,
+} from "../store/session";
 import { Rating } from "../store/srs";
 import { store, useStore, withImageFeedback, type ActiveSession, type ImageFeedback, type IntroRating, type QuizKind, type Step } from "../store/store";
 import { EntryView, Highlight } from "../ui/EntryView";
@@ -16,8 +28,13 @@ import { Illustration } from "../ui/Illustration";
 import { Galaxy } from "../galaxy/Galaxy";
 import { AmbiencePicker } from "../ui/Ambience";
 import { Ring } from "../ui/Ring";
-import { Speak } from "../ui/Speak";
+import { Speak, usePlaybackState } from "../ui/Speak";
 import { shareSession } from "../ui/shareSession";
+import { toast } from "../ui/Toast";
+
+function preloadImages(urls: readonly (string | null | undefined)[]) {
+  prefetchImagesBounded(urls);
+}
 
 export function Learn() {
   const atlas = useAtlas();
@@ -41,8 +58,21 @@ export function Learn() {
     if (!ids.length) return;
     let live = true;
     // Load the first chunk before rendering, the rest in the background.
-    prefetch(atlas, ids.slice(0, 6)).then(() => live && setReady(true));
-    void prefetch(atlas, ids);
+    prefetch(atlas, ids.slice(0, 6)).then((entries) => {
+      if (!live) return;
+      setReady(true);
+      const { accent } = store.get().settings;
+      const alt = accent === "uk" ? "us" : "uk";
+      const urls = entries.flatMap((e) =>
+        e ? [atlas.audio(e, accent), atlas.audio(e, alt), atlas.audio(e, "ex")] : [],
+      );
+      preloadAudio(urls, { max: 18 });
+      preloadImages(entries.map((e) => (e ? atlas.img(e) : null)));
+    });
+    void prefetch(atlas, ids).then((entries) => {
+      if (!live) return;
+      preloadImages(entries.map((e) => (e ? atlas.img(e) : null)));
+    });
     return () => {
       live = false;
     };
@@ -56,11 +86,46 @@ export function Learn() {
 }
 
 function Runner({ session }: { session: ActiveSession }) {
+  const atlas = useAtlas();
   const step = session.steps[session.index];
   const total = session.steps.length;
+  const accent = useStore((s) => s.settings.accent);
+  const spell = useStore((s) => s.settings.spell);
+  const muteMode = useStore((s) => s.settings.muteMode);
   const exit = () => {
     stopAudio();
     go({ page: "today" });
+  };
+  const toggleAccent = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const next = accent === "uk" ? "us" : "uk";
+    store.settings({ accent: next });
+    toast(`已切换为${next === "uk" ? "英式" : "美式"}发音`);
+    if (e.detail > 0) e.currentTarget.blur();
+  };
+  const toggleSpell = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const next = !spell;
+    const converted = applySpellPreference(atlas, next);
+    toast(
+      next
+        ? "已开启拼写题，后续复习将穿插拼写练习"
+        : converted
+          ? "已开启免拼写模式，本轮剩余拼写题已转为选择题"
+          : "已开启免拼写模式（纯认读）",
+    );
+    if (e.detail > 0) e.currentTarget.blur();
+  };
+  const toggleMute = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const next = !muteMode;
+    if (next) stopAudio();
+    const converted = applyMutePreference(atlas, next);
+    toast(
+      next
+        ? converted
+          ? "已开启静音/图书馆模式，剩余听辨题已转为选择题"
+          : "已开启静音/图书馆模式（暂停自动发音与听辨题）"
+        : "已退出静音模式",
+    );
+    if (e.detail > 0) e.currentTarget.blur();
   };
   return (
     <div className="learn">
@@ -75,6 +140,38 @@ function Runner({ session }: { session: ActiveSession }) {
           {session.index + 1}
           <small>/{total}</small>
         </span>
+        <button
+          className={`spell-toggle ${!spell ? "is-nospell" : ""}`}
+          type="button"
+          onClick={toggleSpell}
+          aria-pressed={!spell}
+          aria-label={spell ? "当前含拼写题，点击切换为免拼写纯认读" : "当前免拼写纯认读，点击开启拼写题"}
+          title={spell ? "含拼写题 · 点击切换免拼写" : "免拼写模式 · 点击开启拼写题"}
+        >
+          <Keyboard size={14} strokeWidth={1.9} />
+          <span>{spell ? "拼写" : "免拼"}</span>
+        </button>
+        <button
+          className={`spell-toggle mute-toggle ${muteMode ? "is-nospell" : ""}`}
+          type="button"
+          onClick={toggleMute}
+          aria-pressed={muteMode}
+          aria-label={muteMode ? "当前静音图书馆模式，点击恢复声音" : "点击开启静音图书馆模式（跳过听辨题）"}
+          title={muteMode ? "静音/图书馆模式已开启" : "开启静音/图书馆模式（无声跳过听辨题）"}
+        >
+          {muteMode ? <VolumeX size={14} strokeWidth={1.9} /> : <Volume2 size={14} strokeWidth={1.9} />}
+          <span className="hide-xs">{muteMode ? "静音" : "有声"}</span>
+        </button>
+        <button
+          className="accent-toggle"
+          type="button"
+          onClick={toggleAccent}
+          aria-label={`当前${accent === "uk" ? "英式" : "美式"}发音，点击切换`}
+          title={`当前${accent === "uk" ? "英式" : "美式"}发音，点击切换`}
+        >
+          <span className={accent === "uk" ? "is-on" : ""}>英</span>
+          <span className={accent === "us" ? "is-on" : ""}>美</span>
+        </button>
         <AmbiencePicker />
       </header>
       <main className="learn-stage" key={`${session.id}-${session.index}`}>
@@ -84,9 +181,39 @@ function Runner({ session }: { session: ActiveSession }) {
   );
 }
 
+/** Active recall timer that pauses while tab is hidden or pronunciation audio is playing. */
 function useStepTimer() {
-  const t = useRef(performance.now());
-  return () => (performance.now() - t.current) / 1000;
+  const accRef = useRef(0);
+  const runningSinceRef = useRef<number | null>(
+    typeof document !== "undefined" && document.visibilityState === "hidden" ? null : performance.now(),
+  );
+  useEffect(() => {
+    const sync = () => {
+      const paused =
+        (typeof document !== "undefined" && document.visibilityState === "hidden") ||
+        getPlaybackState().playing;
+      const now = performance.now();
+      if (paused) {
+        if (runningSinceRef.current !== null) {
+          accRef.current += Math.max(0, now - runningSinceRef.current);
+          runningSinceRef.current = null;
+        }
+      } else if (runningSinceRef.current === null) {
+        runningSinceRef.current = now;
+      }
+    };
+    const unsubAudio = subscribePlayback(sync);
+    document.addEventListener("visibilitychange", sync);
+    sync();
+    return () => {
+      unsubAudio();
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+  return () => {
+    const extra = runningSinceRef.current !== null ? Math.max(0, performance.now() - runningSinceRef.current) : 0;
+    return (accRef.current + extra) / 1000;
+  };
 }
 
 function Intro({ step }: { step: Step }) {
@@ -94,21 +221,79 @@ function Intro({ step }: { step: Step }) {
   const { entry } = useEntry(step.id);
   const settings = useStore((s) => s.settings);
   const elapsed = useStepTimer();
+  const altAccent = settings.accent === "uk" ? "us" : "uk";
   useEffect(() => {
-    if (entry && settings.autoplay) void play(atlas.audio(entry, settings.accent), entry.w, settings.accent);
-  }, [entry, atlas, settings.autoplay, settings.accent]);
+    if (entry && settings.autoplay && !settings.muteMode) {
+      void play(atlas.audio(entry, settings.accent), entry.w, settings.accent, settings.speechRate, {
+        fallbackUrls: [atlas.audio(entry, altAccent)],
+        isAutoplay: true,
+      });
+    }
+  }, [entry, atlas, settings.autoplay, settings.muteMode, settings.accent, settings.speechRate, altAccent]);
   const choose = useCallback((rating: IntroRating) => {
     stopAudio();
-    if (store.get().settings.sfx) void cue("flip");
+    const s = store.get().settings;
+    if (s.sfx && !s.muteMode) void cue("flip");
     rateIntro(step.id, rating);
     advance(elapsed());
   }, [elapsed, step.id]);
   const known = useCallback(() => choose("known"), [choose]);
   const forgot = useCallback(() => choose("forgot"), [choose]);
-  useKeys({ Enter: known, " ": known, "1": known, "2": forgot });
+  const masterSkip = useCallback(() => {
+    stopAudio();
+    const s = store.get().settings;
+    if (s.sfx && !s.muteMode) void cue("correct");
+    skipIntroAsMastered(step.id);
+    toast("已标记掌握，本词将跳过后续测验");
+    advance(elapsed());
+  }, [elapsed, step.id]);
+  const replayNormal = useCallback(() => {
+    if (entry) {
+      void play(atlas.audio(entry, settings.accent), entry.w, settings.accent, settings.speechRate, {
+        fallbackUrls: [atlas.audio(entry, altAccent)],
+      });
+    }
+  }, [atlas, entry, settings.accent, settings.speechRate, altAccent]);
+  const replaySlow = useCallback(() => {
+    if (entry) {
+      void playSlow(atlas.audio(entry, settings.accent), entry.w, settings.accent, {
+        fallbackUrls: [atlas.audio(entry, altAccent)],
+      });
+    }
+  }, [atlas, entry, settings.accent, altAccent]);
+  const replaySequence = useCallback(() => {
+    if (!entry || !entry.ex.length) return;
+    void playSequence(
+      [
+        { url: atlas.audio(entry, settings.accent), fallbackUrls: [atlas.audio(entry, altAccent)], text: entry.w, accent: settings.accent, kind: "word" },
+        { url: atlas.audio(entry, "ex"), text: entry.ex[0].en, accent: settings.accent, kind: "example" },
+      ],
+      { id: `entry-seq:${entry.id}`, accent: settings.accent, rate: settings.speechRate, gapMs: 360 },
+    );
+  }, [atlas, entry, settings.accent, settings.speechRate, altAccent]);
+  useKeys({
+    Enter: known,
+    " ": known,
+    "1": known,
+    "2": forgot,
+    "3": masterSkip,
+    r: replayNormal,
+    R: replayNormal,
+    s: replaySlow,
+    S: replaySlow,
+    e: replaySequence,
+    E: replaySequence,
+  });
   if (!entry) return <span className="spinner" />;
   return (
-    <div className="intro">
+    <div
+      className="intro"
+      onClick={(e) => {
+        if (e.detail > 0 && (e.target as HTMLElement).closest(".speak, .speak-slow, .seq-btn")) {
+          (document.activeElement as HTMLElement | null)?.blur();
+        }
+      }}
+    >
       <p className="stage-label">
         <span className="dot dot-new" /> 初次见面
       </p>
@@ -121,9 +306,12 @@ function Intro({ step }: { step: Step }) {
           <button className="btn btn-terra btn-xl" onClick={forgot}>
             <X size={19} /> 记错了
           </button>
+          <button type="button" className="btn btn-ghost btn-skip-mastered" onClick={masterSkip} title="很熟的词，直接标为已掌握并跳过本轮测验（3）">
+            <FastForward size={17} /> 已掌握 · 跳过
+          </button>
         </div>
         <span className="hint-keys">
-          <kbd>1</kbd> 认识 <kbd>2</kbd> 记错了
+          <kbd>1</kbd> 认识 <kbd>2</kbd> 记错了 <kbd>3</kbd> 已掌握跳过 <kbd>R</kbd> 发音 <kbd>S</kbd> 慢速{entry.ex.length > 0 && <> <kbd>E</kbd> 连读</>}
         </span>
       </footer>
     </div>
@@ -145,6 +333,8 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
   const settings = useStore((s) => s.settings);
   const pending = session.pending;
   const elapsed = useStepTimer();
+  const playback = usePlaybackState();
+  const altAccent = settings.accent === "uk" ? "us" : "uk";
   const [hints, setHints] = useState(0);
   const options = useMemo(() => (step.options ?? []).map((id) => atlas.byId.get(id)!).filter(Boolean), [atlas, step.options]);
 
@@ -157,11 +347,16 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
         const r = el?.getBoundingClientRect();
         if (r) burst(r.left + r.width / 2, r.top + r.height / 2);
       }
-      if (settings.sfx) void cue(correct ? "correct" : "wrong");
+      if (settings.sfx && !settings.muteMode) void cue(correct ? "correct" : "wrong");
       answer(atlas, step, correct, gradeFor(step.kind, correct, ms, hints > 0), value);
-      if (entry) void play(atlas.audio(entry, settings.accent), entry.w, settings.accent);
+      if (entry && settings.autoplay && !settings.muteMode) {
+        void play(atlas.audio(entry, settings.accent), entry.w, settings.accent, settings.speechRate, {
+          fallbackUrls: [atlas.audio(entry, altAccent)],
+          isAutoplay: true,
+        });
+      }
     },
-    [pending, elapsed, settings, atlas, step, hints, entry],
+    [pending, elapsed, settings, atlas, step, hints, entry, altAccent],
   );
 
   const next = useCallback(() => {
@@ -169,16 +364,55 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
     advance(elapsed());
   }, [elapsed]);
 
+  const listenOrbPlaying = playback.playing && playback.id === "listen-orb";
+
+  const replayNormal = useCallback(() => {
+    if (!entry) return;
+    const isListen = step.kind === "listen" && !pending;
+    if (isListen && playback.playing && playback.id === "listen-orb") {
+      stopAudio();
+      return;
+    }
+    void play(atlas.audio(entry, settings.accent), entry.w, settings.accent, settings.speechRate, {
+      fallbackUrls: [atlas.audio(entry, altAccent)],
+      id: isListen ? "listen-orb" : undefined,
+    });
+  }, [atlas, entry, settings.accent, settings.speechRate, altAccent, step.kind, pending, playback.playing, playback.id]);
+
+  const replaySlow = useCallback(() => {
+    if (!entry) return;
+    void playSlow(atlas.audio(entry, settings.accent), entry.w, settings.accent, {
+      fallbackUrls: [atlas.audio(entry, altAccent)],
+      id: step.kind === "listen" && !pending ? "listen-orb" : undefined,
+    });
+  }, [atlas, entry, settings.accent, altAccent, step.kind, pending]);
+
   useEffect(() => {
-    if (step.kind === "listen" && entry && !pending) void play(atlas.audio(entry, settings.accent), entry.w, settings.accent);
-  }, [step.kind, entry, atlas, settings.accent, pending]);
+    if (step.kind === "listen" && entry && !pending && !settings.muteMode) {
+      void play(atlas.audio(entry, settings.accent), entry.w, settings.accent, settings.speechRate, {
+        fallbackUrls: [atlas.audio(entry, altAccent)],
+        id: "listen-orb",
+        isAutoplay: true,
+      });
+    }
+  }, [step.kind, entry, atlas, settings.accent, settings.speechRate, settings.muteMode, altAccent, pending]);
 
   const keys: Record<string, () => void> = {};
   if (pending) {
     keys.Enter = next;
     keys[" "] = next;
+    keys.r = replayNormal;
+    keys.R = replayNormal;
+    keys.s = replaySlow;
+    keys.S = replaySlow;
   } else if (step.kind !== "spell" && step.kind !== "recall") {
     options.forEach((o, i) => (keys[String(i + 1)] = () => submit(o.id, o.id === ref.id)));
+    if (step.kind === "listen" || step.kind === "meaning") {
+      keys.r = replayNormal;
+      keys.R = replayNormal;
+      keys.s = replaySlow;
+      keys.S = replaySlow;
+    }
   }
   useKeys(keys);
 
@@ -186,10 +420,17 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
   const sentence = entry.ex[0] ? gap(entry.ex[0].en, entry.w) : null;
   // 易混词对的配对词（如有）：答错选了它时在反馈里点明，帮助形成辨析。
   const partnerWord = confusablePartner(entry.w);
-  const partner = partnerWord ? atlas.words.find((w) => normalize(w.word) === partnerWord) : undefined;
+  const partner = partnerWord ? (atlas.byWord?.get(partnerWord) ?? atlas.words.find((w) => normalize(w.word) === partnerWord)) : undefined;
 
   return (
-    <div className={`quiz quiz-${step.kind} ${pending ? (pending.correct ? "is-right" : "is-wrong") : ""}`}>
+    <div
+      className={`quiz quiz-${step.kind} ${pending ? (pending.correct ? "is-right" : "is-wrong") : ""}`}
+      onClick={(e) => {
+        if (e.detail > 0 && (e.target as HTMLElement).closest(".speak, .speak-slow, .listen-orb")) {
+          (document.activeElement as HTMLElement | null)?.blur();
+        }
+      }}
+    >
       <p className="stage-label">
         <span className={`dot ${step.retry ? "dot-retry" : "dot-review"}`} />
         {step.retry ? "再见一面 · " : ""}
@@ -202,12 +443,27 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
             <h2 className="headword" lang="en">
               {entry.w}
             </h2>
-            <Speak url={atlas.audio(entry, settings.accent)} text={entry.w} accent={settings.accent} label={<span className="ipa">{settings.accent === "us" ? entry.us || entry.uk : entry.uk || entry.us}</span>} />
+            <Speak
+              url={atlas.audio(entry, settings.accent)}
+              fallbackUrls={[atlas.audio(entry, altAccent)]}
+              text={entry.w}
+              accent={settings.accent}
+              showSlow
+              kbd="R"
+              label={<span className="ipa">{settings.accent === "us" ? entry.us || entry.uk : entry.uk || entry.us}</span>}
+            />
           </div>
         )}
         {step.kind === "picture" && (
           <div className="prompt-picture">
-            <Illustration src={atlas.img(entry)} word={entry.w} topic={ref.topic} eager />
+            <Illustration
+              src={atlas.img(entry)}
+              fallbackSrc={buildImageFallbackUrl(atlas.img(entry))}
+              word={entry.w}
+              topic={ref.topic}
+              eager
+              concealWord
+            />
             <p className="cloze" lang="en">
               {sentence ? (
                 <>
@@ -224,12 +480,18 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
         )}
         {step.kind === "listen" && (
           <div className="prompt-listen">
-            <button className="listen-orb" onClick={() => play(atlas.audio(entry, settings.accent), entry.w, settings.accent)} aria-label="再听一遍">
+            <button
+              className={`listen-orb ${listenOrbPlaying ? "is-playing" : ""}`}
+              onClick={replayNormal}
+              aria-pressed={listenOrbPlaying}
+              aria-label={listenOrbPlaying ? "停止播放" : "再听一遍（R）"}
+              title={listenOrbPlaying ? "点击停止" : "再听一遍（R）"}
+            >
               <Volume2 size={40} strokeWidth={1.6} />
               <span />
             </button>
-            <button className="link" onClick={() => play(atlas.audio(entry, settings.accent), entry.w, settings.accent, 0.7)}>
-              慢速再听
+            <button className="link" onClick={replaySlow}>
+              慢速再听（S）
             </button>
           </div>
         )}
@@ -280,7 +542,7 @@ function RecallPrompt({ entry, refw }: { entry: Entry; refw: WordRef }) {
   const atlas = useAtlas();
   return (
     <div className="prompt-spell prompt-recall">
-      <Illustration src={atlas.img(entry)} word={entry.w} topic={refw.topic} eager className="spell-art" />
+      <Illustration src={atlas.img(entry)} word={entry.w} topic={refw.topic} eager concealWord className="spell-art" />
     </div>
   );
 }
@@ -288,11 +550,12 @@ function RecallPrompt({ entry, refw }: { entry: Entry; refw: WordRef }) {
 function SpellPrompt({ entry, refw, hints }: { entry: Entry; refw: WordRef; hints: number }) {
   const atlas = useAtlas();
   const accent = useStore((s) => s.settings.accent);
+  const altAccent = accent === "uk" ? "us" : "uk";
   const sentence = entry.ex[0] ? gap(entry.ex[0].en, entry.w) : null;
   void hints;
   return (
     <div className="prompt-spell">
-      <Illustration src={atlas.img(entry)} word={entry.w} topic={refw.topic} eager className="spell-art" />
+      <Illustration src={atlas.img(entry)} word={entry.w} topic={refw.topic} eager concealWord className="spell-art" />
       <div>
         <p className="spell-zh">
           <span className="pos">{entry.senses[0].pos}</span> {entry.senses[0].zh}
@@ -304,7 +567,15 @@ function SpellPrompt({ entry, refw, hints }: { entry: Entry; refw: WordRef; hint
             {sentence.after}
           </p>
         )}
-        <Speak url={atlas.audio(entry, accent)} text={entry.w} accent={accent} size="sm" label="听发音" />
+        <Speak
+          url={atlas.audio(entry, accent)}
+          fallbackUrls={[atlas.audio(entry, altAccent)]}
+          text={entry.w}
+          accent={accent}
+          size="sm"
+          showSlow
+          label="听发音"
+        />
       </div>
     </div>
   );
@@ -312,6 +583,7 @@ function SpellPrompt({ entry, refw, hints }: { entry: Entry; refw: WordRef; hint
 
 function SpellInput({ entry, pending, hints, onHint, onSubmit }: { entry: Entry; pending?: { correct: boolean; value: string }; hints: number; onHint: () => void; onSubmit: (v: string) => void }) {
   const [value, setValue] = useState("");
+  const composingRef = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const target = entry.w;
   const prefix = target.slice(0, hints);
@@ -325,6 +597,7 @@ function SpellInput({ entry, pending, hints, onHint, onSubmit }: { entry: Entry;
       className="spell"
       onSubmit={(e) => {
         e.preventDefault();
+        if (composingRef.current) return;
         if (!pending && value.trim()) onSubmit(value);
       }}
     >
@@ -344,7 +617,15 @@ function SpellInput({ entry, pending, hints, onHint, onSubmit }: { entry: Entry;
         className="spell-input"
         value={shown}
         onChange={(e) => !pending && setValue(e.target.value.slice(0, target.length + 6))}
+        onCompositionStart={() => { composingRef.current = true; }}
+        onCompositionEnd={() => { composingRef.current = false; }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.nativeEvent.isComposing || composingRef.current || e.keyCode === 229)) {
+            e.preventDefault();
+          }
+        }}
         autoFocus
+        inputMode="text"
         autoCapitalize="off"
         autoCorrect="off"
         autoComplete="off"
@@ -369,19 +650,57 @@ function SpellInput({ entry, pending, hints, onHint, onSubmit }: { entry: Entry;
 
 function Feedback({ entry, refw, correct, onNext, showImageFeedback = false, confusedWith }: { entry: Entry; refw: WordRef; correct: boolean; onNext: () => void; showImageFeedback?: boolean; confusedWith?: WordRef }) {
   const atlas = useAtlas();
+  const accent = useStore((s) => s.settings.accent);
+  const altAccent = accent === "uk" ? "us" : "uk";
   const btn = useRef<HTMLButtonElement>(null);
   const imageRating = useStore((s) => s.progress.imageFeedback[entry.id]);
-  const rateImage = (rating: ImageFeedback) => store.progress((p) => withImageFeedback(p, entry.id, rating));
+  const graded = useStore((s) => s.progress.session?.graded[entry.id]);
+  const rateImage = (rating: ImageFeedback) => {
+    store.progress((p) => withImageFeedback(p, entry.id, rating));
+    btn.current?.focus({ preventScroll: true });
+  };
+  const markEasy = () => {
+    markFeedbackEasy(entry.id);
+    toast("已调为「太简单」，下次复习间隔将拉长");
+    btn.current?.focus({ preventScroll: true });
+  };
   useEffect(() => btn.current?.focus({ preventScroll: true }), []);
+  const ipa = accent === "us" ? entry.us || entry.uk : entry.uk || entry.us;
+  const entryThumb = atlas.img(entry, "thumb");
+  const partnerThumb = confusedWith ? atlas.img(confusedWith, "thumb") : null;
   return (
     <div className={`feedback ${correct ? "is-right" : "is-wrong"}`} role="status">
       <div className="feedback-inner">
-        <Illustration src={atlas.img(entry, "thumb")} word={entry.w} topic={refw.topic} className="feedback-art" />
+        <Illustration
+          src={entryThumb}
+          fallbackSrc={buildImageFallbackUrl(entryThumb)}
+          word={entry.w}
+          topic={refw.topic}
+          eager
+          className="feedback-art"
+        />
         <div className="feedback-text">
-          <p className="feedback-verdict">{correct ? "答对了" : "没关系，记住它"}</p>
+          <div className="feedback-head-row">
+            <p className="feedback-verdict">{correct ? "答对了" : "没关系，记住它"}</p>
+            {correct && graded !== Rating.Easy && (
+              <button type="button" className="feedback-easy-btn" onClick={markEasy}>
+                <Sparkles size={13} /> 太简单 · 拉长间隔
+              </button>
+            )}
+            {correct && graded === Rating.Easy && <span className="feedback-easy-badge">已调为太简单</span>}
+          </div>
           <p className="feedback-word">
             <b lang="en">{entry.w}</b>
-            <span className="ipa">{entry.uk || entry.us}</span>
+            {ipa && <span className="ipa">{ipa}</span>}
+            <Speak
+              url={atlas.audio(entry, accent)}
+              fallbackUrls={[atlas.audio(entry, altAccent)]}
+              text={entry.w}
+              accent={accent}
+              size="sm"
+              showSlow
+              kbd="R"
+            />
           </p>
           <p className="feedback-zh">
             {entry.senses
@@ -390,14 +709,51 @@ function Feedback({ entry, refw, correct, onNext, showImageFeedback = false, con
               .join("　")}
           </p>
           {confusedWith && (
-            <p className="feedback-confuse">
-              易混词：<b lang="en">{confusedWith.word}</b>
-              {confusedWith.zh}
-            </p>
+            <div className="confuse-compare" aria-label="易混词视觉对比">
+              <p className="confuse-compare-title">易混词同屏辨析</p>
+              <div className="confuse-compare-grid">
+                <div className="confuse-card is-target">
+                  <Illustration
+                    src={entryThumb}
+                    fallbackSrc={buildImageFallbackUrl(entryThumb)}
+                    word={entry.w}
+                    topic={refw.topic}
+                    eager
+                    className="confuse-card-art"
+                  />
+                  <div className="confuse-card-copy">
+                    <span className="confuse-tag">本题目标</span>
+                    <b lang="en">{entry.w}</b>
+                    <small>{entry.senses[0] ? `${entry.senses[0].pos} ${entry.senses[0].zh}` : refw.zh}</small>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="confuse-card is-partner"
+                  onClick={() => openWord(confusedWith.id)}
+                  title={`查看 ${confusedWith.word} 详情`}
+                >
+                  <Illustration
+                    src={partnerThumb}
+                    fallbackSrc={buildImageFallbackUrl(partnerThumb)}
+                    word={confusedWith.word}
+                    topic={confusedWith.topic}
+                    eager
+                    className="confuse-card-art"
+                  />
+                  <div className="confuse-card-copy">
+                    <span className="confuse-tag">误选易混词</span>
+                    <b lang="en">{confusedWith.word}</b>
+                    <small>{confusedWith.zh}</small>
+                  </div>
+                </button>
+              </div>
+            </div>
           )}
           {entry.ex[0] && (
             <p className="feedback-ex" lang="en">
               <Highlight text={entry.ex[0].en} word={entry.w} />
+              <Speak url={atlas.audio(entry, "ex")} text={entry.ex[0].en} accent={accent} size="sm" className="ex-speak" />
             </p>
           )}
         </div>
@@ -428,6 +784,8 @@ function Feedback({ entry, refw, correct, onNext, showImageFeedback = false, con
 
 function Summary({ session }: { session: ActiveSession }) {
   const atlas = useAtlas();
+  const accent = useStore((s) => s.settings.accent);
+  const altAccent = accent === "uk" ? "us" : "uk";
   useEffect(() => {
     if (store.get().settings.sfx) void cue("complete");
   }, []);
@@ -488,9 +846,19 @@ function Summary({ session }: { session: ActiveSession }) {
         <ul className="summary-words">
           {words.map((w) => (
             <li key={w.id} className={session.graded[w.id] === Rating.Again ? "is-wrong" : ""}>
-              <Illustration src={atlas.img(w, "thumb")} word={w.word} topic={w.topic} />
-              <span lang="en">{w.word}</span>
-              <small>{w.zh}</small>
+              <button type="button" className="summary-word-btn" onClick={() => openWord(w.id)} aria-label={`查看 ${w.word} 词条`}>
+                <Illustration src={atlas.img(w, "thumb")} word={w.word} topic={w.topic} />
+                <span lang="en">{w.word}</span>
+                <small>{w.zh}</small>
+              </button>
+              <Speak
+                url={atlas.audio(w, accent)}
+                fallbackUrls={[atlas.audio(w, altAccent)]}
+                text={w.word}
+                accent={accent}
+                size="sm"
+                className="summary-word-speak"
+              />
             </li>
           ))}
         </ul>
@@ -513,13 +881,19 @@ function Summary({ session }: { session: ActiveSession }) {
   );
 }
 
-/** Page-level shortcuts that ignore typing in inputs (except Enter, which forms handle). */
+/** Page-level shortcuts that ignore IME composition, open modals, and typing in inputs. */
 export function useKeys(map: Record<string, () => void>) {
   const ref = useRef(map);
   ref.current = map;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.isComposing || e.keyCode === 229) return;
+      if (
+        document.documentElement.classList.contains("is-locked") ||
+        document.querySelector(".sheet-root, .palette-root, .onboard")
+      ) {
+        return;
+      }
       const t = e.target as HTMLElement;
       const typing = t.tagName === "INPUT" || t.tagName === "TEXTAREA";
       if (typing && !(e.key === "Enter" && (t as HTMLInputElement).readOnly)) return;

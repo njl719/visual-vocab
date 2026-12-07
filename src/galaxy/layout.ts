@@ -42,23 +42,31 @@ export function layoutGalaxy(atlas: Atlas): GalaxyLayout {
   const positions = new Float32Array(n * 3);
   const colors = new Float32Array(n * 3);
   const seeds = new Float32Array(n);
-  const arms = atlas.topics.length;
+  const arms = Math.max(1, atlas.topics.length);
   // Big topics get a wider arm so every arm has a similar star density.
+  // Few-section catalogs (e.g. Redbook's 3 sections) use wider spiral arms so
+  // stars form lush logarithmic arms instead of narrow filaments.
   const counts = new Array(arms).fill(0);
-  words.forEach((w) => counts[w.topic]++);
-  const avg = n / arms;
+  words.forEach((w) => {
+    const ti = w.topic >= 0 && w.topic < arms ? w.topic : 0;
+    counts[ti]++;
+  });
+  const avg = Math.max(1, n / arms);
+  const armBase = arms <= 6 ? Math.min(0.38, (Math.PI / arms) * 0.28) : 0.05;
+  const armCore = arms <= 6 ? 0.12 : 0.03;
   words.forEach((w, i) => {
+    const ti = w.topic >= 0 && w.topic < arms ? w.topic : 0;
     const r = rand(hashSeed(w.id));
     const gauss = () => (r() + r() + r() - 1.5) / 1.5;
     const radius = 0.1 + (w.cefr / 5) * 0.72 + r() * 0.16;
-    const arm = (w.topic / arms) * Math.PI * 2;
-    const spread = Math.sqrt(Math.max(0.6, counts[w.topic] / avg));
-    const angle = arm + radius * 3.4 + gauss() * (0.05 + 0.03 / radius) * spread;
-    const thick = 0.05 * (1 - radius * 0.6) * spread;
+    const arm = (ti / arms) * Math.PI * 2;
+    const spread = Math.sqrt(Math.max(0.6, counts[ti] / avg));
+    const angle = arm + radius * 3.4 + gauss() * (armBase + armCore / radius) * spread;
+    const thick = (arms <= 6 ? 0.075 : 0.05) * (1 - radius * 0.55) * spread;
     positions[i * 3] = Math.cos(angle) * radius;
     positions[i * 3 + 1] = gauss() * thick;
     positions[i * 3 + 2] = Math.sin(angle) * radius;
-    const [cr, cg, cb] = rgb(TOPIC_COLORS[w.topic % TOPIC_COLORS.length]);
+    const [cr, cg, cb] = rgb(TOPIC_COLORS[ti % TOPIC_COLORS.length]);
     colors.set([cr, cg, cb], i * 3);
     seeds[i] = r();
   });

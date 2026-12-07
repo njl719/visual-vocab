@@ -2,18 +2,17 @@
 
 **把单词放进画面里：看见、听见、主动回忆，再用间隔复习真正记住。**
 
-[在线应用](https://app-khmhom.v2.appdeploy.ai/) · [Android APK](public/resources/VisualVocab-1.0.0.apk) · [英文说明](README.en.md) · [项目总览](docs/PROJECT_OVERVIEW.md)
+[在线应用（公开免登录）](https://njl719.github.io/visual-vocab/) · [Android APK v1.1.0](https://github.com/njl719/visual-vocab/releases/latest) · [英文说明](README.en.md) · [项目总览](docs/PROJECT_OVERVIEW.md)
 
-> GitHub 仓库 [`njl719/visual-vocab`](https://github.com/njl719/visual-vocab) 已创建为私有仓库。仓库仅保存应用源码、开放数据、工具和项目文档；**不包含** Redbook 原始 APKG、完整 6,529 词派生数据、源例句/音频、私有生成资产或个人学习记录。
+> GitHub 公开仓库 [`njl719/visual-vocab`](https://github.com/njl719/visual-vocab) 的 `main` 分支仅保存应用源码、开放数据、脚本测试与文档（不含 `.local/`、`public/redbook/`、`appdeploy.auth-login.json` 或签名密钥）；在线公开网页通过 GitHub Pages（`gh-pages` 分支）向所有访问者免费开放完整 **6,529 词**全配图与英美发音体验。
 
 ## 当前产品状态
 
-- **线上应用**：<https://app-khmhom.v2.appdeploy.ai/>，AppDeploy 当前快照记录为 `v10 / 1794311245129`。
-- **游客体验**：100 词样板。
-- **完整词库**：登录后通过现有账号名额检查，再由受保护 API 分 27 块加载，每块最多 250 词，共 6,529 词。未登录或未取得名额时回到 100 词体验版。
-- **用户验收**：2026-11-10 的用户截图确认登录首页显示 6,529 词。跨设备同步端到端验收及 Android 真机安装仍未完成。
-- **Android**：`public/resources/VisualVocab-1.0.0.apk`，包名 `com.njl.visualvocab`，版本 `1.0.0`。APK 已完成签名、对齐、下载回读和 SHA-256 核验；真机安装未验证。
-- **内容权利边界**：Redbook/APKG 衍生内容尚无覆盖再分发的书面许可。不得将完整词库上传 GitHub、公开静态托管或扩大账号分发范围。
+- **公开在线网站**：<https://njl719.github.io/visual-vocab/>（无需登录、不限人数，打开即学全部 **6,529 词**）。
+- **全量图文音覆盖**：**6,529 / 6,529** 词全部配图（`100` 样板 WebP + `4,423` CC BY 4.0 Word Atlas WebP + `2,006` 项目自研 512×512 WebP）、**6,529 / 6,529** 词英美发音、**13,058** 条双语例句、100% 搭配/助记/考点注释与 280 组易混词对比卡。
+- **高效刷词体验**：默认开启免拼写高频刷词模式（可选开启拼写）、图书馆静音模式、考研倒计时配速、必考词优先出词、4 层瞬时图片缓存与 FSRS-6 间隔复习。
+- **Android App (TWA)**：`public/resources/VisualVocab-1.1.0.apk`（包名 `com.njl.visualvocab`，`versionCode 2`，`versionName 1.1.0`，SHA-256 `2803035861a6d2175e788b409925a4c5d3304d7f5abcc50b6d54cc005d7091d6`），已配齐 `https://njl719.github.io/.well-known/assetlinks.json` 全屏验证，支持从旧版 `1.0.0` 无缝覆盖升级。
+- **本地优先存储**：学习记录默认保存在本地浏览器与 IndexedDB，可随时导出/导入 JSON 备份。
 
 ## 核心功能
 
@@ -35,9 +34,9 @@
 - 开放词库文本、插画和录音：按 [CONTENT_LICENSE.md](CONTENT_LICENSE.md) 所述 CC BY 4.0 范围提供；具体第三方素材请同时查看 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 上游项目：[`designfuchen/word-atlas`](https://github.com/designfuchen/word-atlas)。本项目保留上游署名和许可，不代表上游作者为本项目背书。
 
-### 私有 Redbook 数据
+### 作者自编 6,529 词学习词库与静态公开站
 
-完整 6,529 词目录、原始 APKG、源例句/音频、个人生成的场景设计和审核资产保存在本机 `.local/` 或受保护的 AppDeploy 后端，不随 Git 发布。`.local/`、`public/redbook/` 和 AppDeploy 登录配置均在 `.gitignore` 中排除。MIT 代码许可不自动授予书籍内容或第三方卡包的再分发权。
+作者自主整理的 6,529 词学习目录、自研配图管线与补充音频保存在本机 `.local/`（不纳入 `main` 源码分支，`.local/`、`public/redbook/`、`appdeploy.auth-login.json` 与签名私钥均在 `.gitignore` 中排除），并通过 `npm run build:public-site` 打包至独立 `gh-pages` 分支以公开托管在线学习站点。
 
 ## 技术栈
 

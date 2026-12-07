@@ -1,12 +1,13 @@
 import { Crosshair, Minus, Plus, RotateCcw, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
-import type { WordRef } from "../atlas/types";
+import { MEDIA, type WordRef } from "../atlas/types";
 import { openWord } from "../lib/router";
 import { cue, playFile } from "../lib/sound";
 import { isMastered } from "../store/srs";
 import { store, useStore } from "../store/store";
 import { Illustration } from "../ui/Illustration";
+import { Speak } from "../ui/Speak";
 import { detectQuality, GalaxyEngine } from "./engine";
 import { layoutGalaxy, TOPIC_COLORS, type GalaxyLayout } from "./layout";
 import { shareGalaxy } from "./share";
@@ -58,9 +59,12 @@ export function Galaxy({
   const atlas = useAtlas();
   const layout = useGalaxyLayout();
   const cards = useStore((s) => s.progress.cards);
+  const accent = useStore((s) => s.settings.accent);
+  const altAccent = accent === "uk" ? "us" : "uk";
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<GalaxyEngine | null>(null);
   const labels = useRef<HTMLDivElement>(null);
+  const intersecting = useRef(true);
   const [hover, setHover] = useState<{ ref: WordRef; x: number; y: number } | null>(null);
   const [fallback, setFallback] = useState(false);
   const highlightSet = useMemo(() => new Set(highlight ?? []), [highlight]);
@@ -81,9 +85,16 @@ export function Galaxy({
     const ro = new ResizeObserver(() => eng.resize());
     ro.observe(cv);
     // Only animate while visible.
-    const io = new IntersectionObserver(([e]) => (e.isIntersecting && !document.hidden ? eng.start() : eng.stop()));
+    const io = new IntersectionObserver(([e]) => {
+      intersecting.current = e.isIntersecting;
+      if (e.isIntersecting && !document.hidden) eng.start();
+      else eng.stop();
+    });
     io.observe(cv);
-    const vis = () => (document.hidden ? eng.stop() : eng.start());
+    const vis = () => {
+      if (!document.hidden && intersecting.current) eng.start();
+      else eng.stop();
+    };
     document.addEventListener("visibilitychange", vis);
     if (mode === "full") {
       eng.onFrame = () => {
@@ -149,10 +160,18 @@ export function Galaxy({
     if (!focus) return;
     const i = layout.index.get(focus);
     if (i !== undefined) {
-      engine.current?.flyTo(i);
+      const eng = engine.current;
+      const ref = atlas.words[i];
+      if (eng) {
+        eng.hover = i;
+        eng.flyTo(i);
+      }
+      if (ref && canvas.current) {
+        setHover({ ref, x: canvas.current.clientWidth * 0.5, y: canvas.current.clientHeight * 0.44 });
+      }
       if (store.get().settings.sfx) void cue("fly");
     }
-  }, [focus, layout]);
+  }, [focus, layout, atlas.words]);
 
   // First visit to the full galaxy: one quiet sentence explaining what it is.
   useEffect(() => {
@@ -172,7 +191,11 @@ export function Galaxy({
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const lastTwinkle = useRef(0);
   const dwell = useRef(0);
-  useEffect(() => () => window.clearTimeout(dwell.current), []);
+  const openTimer = useRef(0);
+  useEffect(() => () => {
+    window.clearTimeout(dwell.current);
+    window.clearTimeout(openTimer.current);
+  }, []);
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = canvas.current!.getBoundingClientRect();
@@ -189,9 +212,12 @@ export function Galaxy({
       ps.set(e.pointerId, p);
       if (ps.size === 2) {
         const [a, b] = [...ps.values()];
-        const dist = Math.hypot(a.x - b.x, a.y - b.y);
-        if (drag.current?.pinch) eng.cam.dist = clampDist(eng.cam.dist * (drag.current.pinch / dist));
-        if (drag.current) drag.current.pinch = dist;
+        const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        if (drag.current) {
+          drag.current.moved = 999;
+          if (drag.current.pinch) eng.cam.dist = clampDist(eng.cam.dist * (drag.current.pinch / dist));
+          drag.current.pinch = dist;
+        }
         return;
       }
       if (drag.current) {
@@ -227,20 +253,36 @@ export function Galaxy({
 
   const onDown = (e: React.PointerEvent) => {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    pointers.current.set(e.pointerId, local(e));
-    drag.current = { ...local(e), moved: 0 };
+    const p = local(e);
+    pointers.current.set(e.pointerId, p);
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      drag.current = { ...p, moved: 999, pinch: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+    } else {
+      drag.current = { ...p, moved: 0 };
+    }
   };
 
   const onUp = (e: React.PointerEvent) => {
     const eng = engine.current;
     const d = drag.current;
     pointers.current.delete(e.pointerId);
-    if (pointers.current.size) return;
+    if (pointers.current.size === 1) {
+      // One finger lifted after pinch: reset pinch cleanly without jumping camera.
+      const remaining = [...pointers.current.values()][0];
+      drag.current = { ...remaining, moved: 999 };
+      return;
+    }
+    if (pointers.current.size > 1) return;
     drag.current = null;
     if (!eng || !d || d.moved > 8) return;
     const p = local(e);
     const i = eng.pick(p.x, p.y, e.pointerType === "mouse" ? 16 : 26);
-    if (i < 0) return;
+    if (i < 0) {
+      eng.hover = -1;
+      setHover(null);
+      return;
+    }
     const ref = atlas.words[i];
     if (e.pointerType !== "mouse" && hover?.ref.id !== ref.id) {
       // First tap previews, second tap opens.
@@ -251,7 +293,8 @@ export function Galaxy({
     }
     eng.flyTo(i);
     if (store.get().settings.sfx) void cue("fly");
-    window.setTimeout(() => openWord(ref.id), 350);
+    window.clearTimeout(openTimer.current);
+    openTimer.current = window.setTimeout(() => openWord(ref.id), 350);
   };
 
   const onWheel = (e: React.WheelEvent) => {
@@ -314,21 +357,39 @@ export function Galaxy({
         ))}
       </div>
       {hover && (
-        <button
+        <div
+          role="button"
+          tabIndex={0}
           className="galaxy-tip"
-          style={{ transform: `translate(${Math.min(hover.x + 18, (canvas.current?.clientWidth ?? 0) - 260)}px, ${Math.max(8, hover.y - 46)}px)` }}
+          style={{
+            transform: `translate(${Math.max(12, Math.min(hover.x + 18, Math.max(12, (canvas.current?.clientWidth ?? 320) - 276)))}px, ${Math.max(12, Math.min(hover.y - 46, Math.max(12, (canvas.current?.clientHeight ?? 420) - 110)))}px)`,
+          }}
           onClick={() => openWord(hover.ref.id)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              openWord(hover.ref.id);
+            }
+          }}
         >
           <Illustration src={atlas.img(hover.ref, "thumb")} word={hover.ref.word} topic={hover.ref.topic} />
-          <span>
+          <span className="galaxy-tip-copy">
             <b lang="en">{hover.ref.word}</b>
             <small>{hover.ref.zh}</small>
           </span>
-        </button>
+          <Speak
+            url={atlas.audio(hover.ref, accent)}
+            fallbackUrls={[atlas.audio(hover.ref, altAccent)]}
+            text={hover.ref.word}
+            accent={accent}
+            size="sm"
+            className="galaxy-tip-speak"
+          />
+        </div>
       )}
       <div className="galaxy-hud">
         <p>
-          <b>{lit.toLocaleString()}</b> / {layout.n.toLocaleString()} 颗星已点亮
+          <b>{lit.toLocaleString()}</b> / {layout.n.toLocaleString()} 颗星已点亮 · {atlas.illustrated.toLocaleString()} 词有插图
         </p>
         <ul className="galaxy-legend" aria-hidden="true">
           <li>
@@ -366,15 +427,28 @@ export function Galaxy({
         <button
           className="icon-btn"
           onClick={() => {
-            const ids = Object.keys(cards);
-            const pick = ids[Math.floor(Math.random() * ids.length)] ?? atlas.words[0].id;
-            const i = layout.index.get(pick);
+            const litIds = Object.keys(cards).filter((id) => layout.index.has(id));
+            const fallbackPool = atlas.words.filter((w) => w.media & MEDIA.img);
+            const pool = litIds.length
+              ? litIds
+              : (fallbackPool.length ? fallbackPool : atlas.words).map((w) => w.id);
+            const pick = pool[Math.floor(Math.random() * pool.length)];
+            const i = pick ? layout.index.get(pick) : undefined;
             if (i !== undefined) {
-              engine.current?.flyTo(i);
+              const eng = engine.current;
+              const ref = atlas.words[i];
+              if (eng) {
+                eng.hover = i;
+                eng.flyTo(i);
+              }
+              if (ref && canvas.current) {
+                setHover({ ref, x: canvas.current.clientWidth * 0.5, y: canvas.current.clientHeight * 0.44 });
+              }
               if (store.get().settings.sfx) void cue("fly");
             }
           }}
-          aria-label="飞到一颗已点亮的星"
+          aria-label="随机飞向一颗星"
+          title="随机漫游到一颗星"
         >
           <Crosshair size={17} />
         </button>

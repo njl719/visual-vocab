@@ -53,18 +53,29 @@ export interface Progress {
   mistakes: string[];
   /** Timestamp for the last progress mutation; used for cross-device reconciliation. */
   updatedAt: number;
-  /** Per-word mutation timestamps, including bookmark removals. */
+  /** Per-word mutation timestamps (legacy combined fallback). */
   wordUpdatedAt: Record<string, number>;
+  /** Independent timestamps so bookmark/feedback edits never clobber FSRS cards. */
+  cardUpdatedAt?: Record<string, number>;
+  bookmarkUpdatedAt?: Record<string, number>;
+  feedbackUpdatedAt?: Record<string, number>;
+  /** Per-word latest mistake timestamps for deterministic newest-first merging. */
+  mistakeUpdatedAt?: Record<string, number>;
+  /** Monotonic epoch bumped on explicit replace-restore or progress reset. */
+  resetEpoch?: number;
 }
 
 export interface Settings {
   accent: Accent;
+  speechRate: number;
   autoplay: boolean;
   dailyNew: number;
   retention: number;
   theme: "system" | "light" | "dark";
   sfx: boolean;
   spell: boolean;
+  muteMode: boolean;
+  examDate: string;
   startLevel: number;
   onboarded: boolean;
   dataset: "open" | "private";
@@ -75,12 +86,15 @@ export interface Settings {
 
 export const defaultSettings: Settings = {
   accent: "uk",
+  speechRate: 1,
   autoplay: true,
   dailyNew: 10,
   retention: 0.9,
   theme: "dark",
   sfx: true,
-  spell: true,
+  spell: false,
+  muteMode: false,
+  examDate: "",
   startLevel: 0,
   onboarded: false,
   dataset: "private",
@@ -101,6 +115,11 @@ export const emptyProgress = (datasetId: string): Progress => ({
   mistakes: [],
   updatedAt: 0,
   wordUpdatedAt: {},
+  cardUpdatedAt: {},
+  bookmarkUpdatedAt: {},
+  feedbackUpdatedAt: {},
+  mistakeUpdatedAt: {},
+  resetEpoch: 0,
 });
 
 export const dayKey = (d = new Date()) =>
@@ -108,7 +127,16 @@ export const dayKey = (d = new Date()) =>
 
 const SETTINGS_KEY = "word-atlas:settings";
 const SETTINGS_UPDATED_KEY = "word-atlas:settings-updated-at";
-const progressKey = (id: string) => `word-atlas:v2:${id}`;
+const LAST_UID_KEY = "word-atlas:last-uid";
+const GUEST_SCOPE = "guest";
+let activeScope = GUEST_SCOPE;
+
+export function progressStorageKey(id: string, uid?: string | null): string {
+  const scope = uid && uid.trim() ? uid.trim() : GUEST_SCOPE;
+  return scope === GUEST_SCOPE ? `word-atlas:v2:${id}` : `word-atlas:v2:${id}:u:${scope}`;
+}
+
+const progressKey = (id: string) => progressStorageKey(id, activeScope === GUEST_SCOPE ? null : activeScope);
 
 function read<T>(key: string): T | null {
   try {
@@ -159,6 +187,18 @@ export function sanitizeProgress(v: unknown, datasetId: string): Progress {
   if (isObj(v.wordUpdatedAt)) {
     for (const [id, at] of Object.entries(v.wordUpdatedAt)) if (num(at, 0)) out.wordUpdatedAt[id] = at as number;
   }
+  const sanitizeMap = (raw: unknown): Record<string, number> => {
+    const map: Record<string, number> = {};
+    if (isObj(raw)) {
+      for (const [id, at] of Object.entries(raw)) if (num(at, 0)) map[id] = at as number;
+    }
+    return map;
+  };
+  out.cardUpdatedAt = sanitizeMap(v.cardUpdatedAt);
+  out.bookmarkUpdatedAt = sanitizeMap(v.bookmarkUpdatedAt);
+  out.feedbackUpdatedAt = sanitizeMap(v.feedbackUpdatedAt);
+  out.mistakeUpdatedAt = sanitizeMap(v.mistakeUpdatedAt);
+  if (num(v.resetEpoch, 0)) out.resetEpoch = v.resetEpoch as number;
   if (isObj(v.imageFeedback)) {
     for (const [id, rating] of Object.entries(v.imageFeedback)) {
       if (rating === "clear" || rating === "unclear" || rating === "misleading") out.imageFeedback[id] = rating;
@@ -202,12 +242,15 @@ export function sanitizeSettings(v: unknown): Settings {
   const s = { ...defaultSettings };
   if (!isObj(v)) return s;
   if (v.accent === "uk" || v.accent === "us") s.accent = v.accent;
+  if (num(v.speechRate, 0.5, 1.5)) s.speechRate = Math.round((v.speechRate as number) * 100) / 100;
   if (typeof v.autoplay === "boolean") s.autoplay = v.autoplay;
-  if (num(v.dailyNew, 0, 100)) s.dailyNew = Math.round(v.dailyNew as number);
+  if (num(v.dailyNew, 0, 200)) s.dailyNew = Math.round(v.dailyNew as number);
   if (num(v.retention, 0.7, 0.97)) s.retention = v.retention as number;
   if (v.theme === "system" || v.theme === "light" || v.theme === "dark") s.theme = v.theme;
   if (typeof v.sfx === "boolean") s.sfx = v.sfx;
   if (typeof v.spell === "boolean") s.spell = v.spell;
+  if (typeof v.muteMode === "boolean") s.muteMode = v.muteMode;
+  if (typeof v.examDate === "string" && (v.examDate === "" || /^\d{4}-\d{2}-\d{2}$/.test(v.examDate))) s.examDate = v.examDate;
   if (num(v.startLevel, 0, 5)) s.startLevel = Math.round(v.startLevel as number);
   if (typeof v.onboarded === "boolean") s.onboarded = v.onboarded;
   if (v.dataset === "open" || v.dataset === "private") s.dataset = v.dataset;
@@ -233,7 +276,7 @@ let state: State = {
   settingsUpdatedAt: read<number>(SETTINGS_UPDATED_KEY) ?? 0,
 };
 const listeners = new Set<() => void>();
-let saveTimer: number | undefined;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
 /** Only write when this tab changed something, so idle tabs never clobber newer data. */
 let dirty = false;
 /** Progress is written only after it has been read from storage for this dataset. */
@@ -245,12 +288,12 @@ function emit() {
 
 function scheduleSave() {
   dirty = true;
-  window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(flush, 250);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 250);
 }
 
 export function flush() {
-  window.clearTimeout(saveTimer);
+  clearTimeout(saveTimer);
   if (!dirty) return;
   dirty = false;
   const progressOk = loadedId !== state.progress.datasetId || write(progressKey(state.progress.datasetId), state.progress);
@@ -285,12 +328,42 @@ export const store = {
     listeners.add(l);
     return () => listeners.delete(l);
   },
-  useDataset(datasetId: string) {
+  useDataset(datasetId: string, uid?: string | null) {
     flush();
-    state = { ...state, progress: sanitizeProgress(read(progressKey(datasetId)), datasetId) };
+    const nextScope = uid && uid.trim() ? uid.trim() : GUEST_SCOPE;
+    activeScope = nextScope;
+    const key = progressStorageKey(datasetId, nextScope === GUEST_SCOPE ? null : nextScope);
+    let raw = read<unknown>(key);
+    if (nextScope !== GUEST_SCOPE) {
+      const lastUid = read<string>(LAST_UID_KEY);
+      if (!raw && (!lastUid || lastUid === nextScope)) {
+        const guestKey = progressStorageKey(datasetId, null);
+        const legacy = read<unknown>(guestKey);
+        if (legacy) {
+          raw = legacy;
+          write(key, legacy);
+          try {
+            localStorage.removeItem(guestKey);
+          } catch {
+            // Ignore storage removal errors in restricted modes.
+          }
+        }
+      }
+      write(LAST_UID_KEY, nextScope);
+    }
+    state = { ...state, progress: sanitizeProgress(raw, datasetId) };
     loadedId = datasetId;
     emit();
   },
+  clearActiveMemory(datasetId = state.progress.datasetId) {
+    clearTimeout(saveTimer);
+    dirty = false;
+    activeScope = GUEST_SCOPE;
+    loadedId = null;
+    state = { ...state, progress: emptyProgress(datasetId), saveError: false };
+    emit();
+  },
+  getActiveScope: () => activeScope,
   restore(progress: unknown, settings: unknown, settingsUpdatedAt = Date.now()) {
     const datasetId = state.progress.datasetId;
     state = {
@@ -310,23 +383,79 @@ export const store = {
     const next = fn(previous);
     const now = Date.now();
     const wordUpdatedAt = { ...next.wordUpdatedAt };
-    const ids = new Set([
-      ...Object.keys(previous.cards),
-      ...Object.keys(next.cards),
-      ...previous.bookmarks,
-      ...next.bookmarks,
-      ...Object.keys(previous.imageFeedback),
-      ...Object.keys(next.imageFeedback),
-    ]);
-    for (const id of ids) {
-      const cardChanged = JSON.stringify(previous.cards[id]) !== JSON.stringify(next.cards[id]);
-      const bookmarkChanged = previous.bookmarks.includes(id) !== next.bookmarks.includes(id);
-      const feedbackChanged = previous.imageFeedback[id] !== next.imageFeedback[id];
-      if (cardChanged || bookmarkChanged || feedbackChanged) wordUpdatedAt[id] = now;
+    const cardUpdatedAt = { ...(next.cardUpdatedAt ?? {}) };
+    const bookmarkUpdatedAt = { ...(next.bookmarkUpdatedAt ?? {}) };
+    const feedbackUpdatedAt = { ...(next.feedbackUpdatedAt ?? {}) };
+    const mistakeUpdatedAt = { ...(next.mistakeUpdatedAt ?? {}) };
+
+    if (next.cards !== previous.cards) {
+      for (const id of Object.keys(next.cards)) {
+        if (previous.cards[id] !== next.cards[id]) {
+          cardUpdatedAt[id] = now;
+          wordUpdatedAt[id] = now;
+        }
+      }
+      for (const id of Object.keys(previous.cards)) {
+        if (!(id in next.cards)) {
+          cardUpdatedAt[id] = now;
+          wordUpdatedAt[id] = now;
+        }
+      }
     }
+
+    if (next.bookmarks !== previous.bookmarks) {
+      const prevBm = new Set(previous.bookmarks);
+      const nextBm = new Set(next.bookmarks);
+      for (const id of nextBm) {
+        if (!prevBm.has(id)) {
+          bookmarkUpdatedAt[id] = now;
+          wordUpdatedAt[id] = now;
+        }
+      }
+      for (const id of prevBm) {
+        if (!nextBm.has(id)) {
+          bookmarkUpdatedAt[id] = now;
+          wordUpdatedAt[id] = now;
+        }
+      }
+    }
+
+    if (next.imageFeedback !== previous.imageFeedback) {
+      for (const id of Object.keys(next.imageFeedback)) {
+        if (previous.imageFeedback[id] !== next.imageFeedback[id]) {
+          feedbackUpdatedAt[id] = now;
+          wordUpdatedAt[id] = now;
+        }
+      }
+      for (const id of Object.keys(previous.imageFeedback)) {
+        if (!(id in next.imageFeedback)) {
+          feedbackUpdatedAt[id] = now;
+          wordUpdatedAt[id] = now;
+        }
+      }
+    }
+
+    if (next.mistakes !== previous.mistakes) {
+      const prevMistakes = new Set(previous.mistakes);
+      if (next.mistakes[0] && next.mistakes[0] !== previous.mistakes[0]) {
+        mistakeUpdatedAt[next.mistakes[0]] = now;
+      }
+      for (const id of next.mistakes) {
+        if (!prevMistakes.has(id)) mistakeUpdatedAt[id] = now;
+      }
+    }
+
     state = {
       ...state,
-      progress: { ...next, updatedAt: now, wordUpdatedAt },
+      progress: {
+        ...next,
+        updatedAt: now,
+        wordUpdatedAt,
+        cardUpdatedAt,
+        bookmarkUpdatedAt,
+        feedbackUpdatedAt,
+        mistakeUpdatedAt,
+      },
     };
     emit();
     scheduleSave();
@@ -385,15 +514,37 @@ export function importBackup(text: string): { ok: true; cards: number } | { ok: 
   const id = state.progress.datasetId;
   if (data.progress.datasetId !== id) return { ok: false, error: "备份来自另一个词库，请先切换到对应词库。" };
   const progress = sanitizeProgress({ ...data.progress, session: null }, id);
-  state = { ...state, progress: { ...progress, updatedAt: Date.now() }, settings: { ...sanitizeSettings(data.settings), onboarded: true }, settingsUpdatedAt: Date.now() };
+  const epoch = Math.max(Date.now(), (state.progress.resetEpoch ?? 0) + 1);
+  const nextProgress: Progress = { ...progress, updatedAt: epoch, resetEpoch: epoch };
+  const nextSettings: Settings = { ...sanitizeSettings(data.settings), onboarded: true };
+
+  // Persist first so quota/storage failures roll back cleanly without mutating live memory.
+  const key = progressKey(id);
+  const prevRawProgress = (() => {
+    try { return localStorage.getItem(key); } catch { return null; }
+  })();
+  const progressOk = write(key, nextProgress);
+  const settingsOk = progressOk && write(SETTINGS_KEY, nextSettings) && write(SETTINGS_UPDATED_KEY, epoch);
+  if (!settingsOk) {
+    if (progressOk && prevRawProgress !== null) {
+      try { localStorage.setItem(key, prevRawProgress); } catch { /* ignore */ }
+    }
+    state = { ...state, saveError: true };
+    emit();
+    return { ok: false, error: "浏览器存储空间不足或拒绝写入，备份未生效，原有记录保持不变。" };
+  }
+
+  clearTimeout(saveTimer);
+  dirty = false;
+  loadedId = id;
+  state = { ...state, progress: nextProgress, settings: nextSettings, settingsUpdatedAt: epoch, saveError: false };
   emit();
-  markDirty();
-  flush();
   return { ok: true, cards: Object.keys(progress.cards).length };
 }
 
 export function resetProgress() {
-  state = { ...state, progress: { ...emptyProgress(state.progress.datasetId), updatedAt: Date.now() } };
+  const epoch = Math.max(Date.now(), (state.progress.resetEpoch ?? 0) + 1);
+  state = { ...state, progress: { ...emptyProgress(state.progress.datasetId), updatedAt: epoch, resetEpoch: epoch } };
   emit();
   markDirty();
   flush();

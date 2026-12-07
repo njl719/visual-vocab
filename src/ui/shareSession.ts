@@ -1,4 +1,5 @@
 import type { Atlas } from "../atlas/types";
+import { resolvePackedMediaUrl } from "../lib/media";
 import { sessionStats } from "../store/session";
 import { Rating } from "../store/srs";
 import type { ActiveSession } from "../store/store";
@@ -32,7 +33,12 @@ export async function shareSession(atlas: Atlas, s: ActiveSession) {
     const pad = 64;
     const gapPx = 16;
     const cell = (W - pad * 2 - gapPx * 2) / 3;
-    const imgs = await Promise.all(refs.map((r) => (atlas.img(r, "thumb") ? load(atlas.img(r, "thumb")!) : Promise.resolve(null))));
+    const imgs = await Promise.all(
+      refs.map(async (r) => {
+        const u = await resolvePackedMediaUrl(atlas.img(r, "thumb"));
+        return u ? load(u) : null;
+      }),
+    );
     refs.forEach((r, i) => {
       const x = pad + (i % 3) * (cell + gapPx);
       const y = pad + Math.floor(i / 3) * (cell + gapPx);

@@ -1,8 +1,8 @@
-import { Headphones, Keyboard, RotateCcw, Type } from "lucide-react";
+import { Eye, Headphones, Keyboard, Lightbulb, RotateCcw, SkipForward, Type, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { prefetch, useAtlas } from "../atlas/context";
 import type { Entry } from "../atlas/types";
-import { play, stopAudio } from "../lib/audio";
+import { play, playSlow, preloadAudio, stopAudio } from "../lib/audio";
 import { cue } from "../lib/sound";
 import { mediaUrl } from "../lib/media";
 import { hashSeed, shuffle } from "../lib/text";
@@ -10,6 +10,7 @@ import { clean, correctCharacterCount, same, typingDelta, typingMetrics } from "
 import { store, useStore } from "../store/store";
 import { AmbiencePicker } from "../ui/Ambience";
 import { Illustration } from "../ui/Illustration";
+import { toast } from "../ui/Toast";
 
 type Mode = "word" | "sentence" | "dictation";
 type Source = "recent" | "mistakes" | "saved" | "path";
@@ -40,13 +41,25 @@ export function Practice() {
       .map(([id]) => id);
     const ids =
       source === "recent" ? learned : source === "mistakes" ? progress.mistakes : source === "saved" ? progress.bookmarks : atlas.words.filter((w) => w.cefr >= startLevel).slice(0, 400).map((w) => w.id);
-    return ids.filter((id) => atlas.byId.has(id));
-  }, [atlas, progress.cards, progress.mistakes, progress.bookmarks, source, startLevel]);
+    return ids.filter((id) => {
+      if (!atlas.byId.has(id)) return false;
+      if (mode === "word") return true;
+      const cached = atlas.peek(id);
+      return !cached || cached.ex.length > 0;
+    });
+  }, [atlas, progress.cards, progress.mistakes, progress.bookmarks, source, startLevel, mode]);
 
   const start = async () => {
-    const ids = shuffle(pool.slice(0, 60), hashSeed(String(Date.now()))).slice(0, 10);
-    const entries = (await prefetch(atlas, ids)).filter((e): e is Entry => !!e && (mode === "word" || e.ex.length > 0));
-    if (entries.length) setRound({ entries, key: Date.now() });
+    const candidates = shuffle(pool.slice(0, 80), hashSeed(String(Date.now())));
+    const batch = candidates.slice(0, mode === "word" ? 10 : 30);
+    const entries = (await prefetch(atlas, batch))
+      .filter((e): e is Entry => !!e && (mode === "word" || e.ex.length > 0))
+      .slice(0, 10);
+    if (!entries.length) {
+      toast("当前词源里暂无可用例句，请切换模式或换个来源。", "warn");
+      return;
+    }
+    setRound({ entries, key: Date.now() });
   };
 
   if (round) return <TypingRound key={round.key} mode={mode} entries={round.entries} onExit={() => setRound(null)} onAgain={start} />;
@@ -82,9 +95,11 @@ export function Practice() {
           <p className="muted">
             {pool.length
               ? source === "path"
-                ? "从学习路线的前 400 个词里随机抽 10 个。"
+                ? `从学习路线的前 400 个词里随机抽 10 个${mode === "word" ? "" : "（仅含例句）"}。`
                 : `可练 ${pool.length} 个词，每轮随机 10 个。`
-              : "这里还没有词，先去学几个，或换个来源。"}
+              : mode === "word"
+                ? "这里还没有词，先去学几个，或换个来源。"
+                : "当前词源里暂无带例句的词，可以换「单词」模式或切换来源。"}
           </p>
           <button className="btn btn-primary btn-xl" onClick={start} disabled={!pool.length}>
             开始一轮
@@ -117,26 +132,85 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
   const settings = useStore((s) => s.settings);
   const [i, setI] = useState(0);
   const [value, setValue] = useState("");
+  const [hintLen, setHintLen] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [skipped, setSkipped] = useState(0);
   // Running totals live in a ref so every keystroke is counted exactly once.
   const totalsRef = useRef({ typed: 0, correct: 0, accepted: 0, ms: 0 });
   const [totals, setTotals] = useState(totalsRef.current);
   const [done, setDone] = useState(false);
+  const advancingRef = useRef(false);
+  const timerRef = useRef<number | undefined>(undefined);
   const started = useRef<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const e = entries[i];
   const target = mode === "word" ? e.w : e.ex[0].en;
+  const topicIdx = atlas.byId.get(e.id)?.topic ?? Math.max(0, atlas.topics.findIndex((t) => t[0] === e.topic));
+  const altAccent = settings.accent === "uk" ? "us" : "uk";
 
   useEffect(() => {
+    const urls = entries.flatMap((item) =>
+      mode === "word"
+        ? [atlas.audio(item, settings.accent), atlas.audio(item, altAccent)]
+        : [atlas.audio(item, "ex")],
+    );
+    preloadAudio(urls, { max: 20 });
+  }, [atlas, entries, mode, settings.accent, altAccent]);
+
+  const replay = (slow = false) => {
+    if (mode === "word") {
+      if (slow) {
+        void playSlow(atlas.audio(e, settings.accent), e.w, settings.accent, {
+          fallbackUrls: [atlas.audio(e, altAccent)],
+        });
+      } else {
+        void play(atlas.audio(e, settings.accent), e.w, settings.accent, settings.speechRate, {
+          fallbackUrls: [atlas.audio(e, altAccent)],
+        });
+      }
+    } else if (slow) {
+      void playSlow(atlas.audio(e, "ex"), e.ex[0].en, settings.accent);
+    } else {
+      void play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent, settings.speechRate);
+    }
+  };
+
+  useEffect(() => {
+    advancingRef.current = false;
     setValue("");
+    setHintLen(0);
+    setRevealed(false);
     started.current = null;
     input.current?.focus();
-    if (mode === "dictation") void play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent);
-    if (mode === "word" && settings.autoplay) void play(atlas.audio(e, settings.accent), e.w, settings.accent);
+    if (mode === "dictation") {
+      void play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent, settings.speechRate, { isAutoplay: true });
+    } else if (mode === "word" && settings.autoplay) {
+      void play(atlas.audio(e, settings.accent), e.w, settings.accent, settings.speechRate, {
+        fallbackUrls: [atlas.audio(e, altAccent)],
+        isAutoplay: true,
+      });
+    } else if (mode === "sentence" && settings.autoplay) {
+      void play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent, settings.speechRate, { isAutoplay: true });
+    }
   }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => stopAudio(), []);
+  useEffect(() => () => {
+    window.clearTimeout(timerRef.current);
+    stopAudio();
+  }, []);
+
+  const advanceRound = (nt: typeof totalsRef.current) => {
+    if (i + 1 >= entries.length) {
+      setDone(true);
+      const m = typingMetrics(nt.correct, nt.typed, nt.accepted, nt.ms);
+      store.progress((p) => ({ ...p, typing: [...p.typing, { at: Date.now(), mode, items: entries.length, wpm: m.wpm, accuracy: m.accuracy }].slice(-500) }));
+    } else {
+      advancingRef.current = true;
+      timerRef.current = window.setTimeout(() => setI((n) => n + 1), 260);
+    }
+  };
 
   const onChange = (next: string) => {
-    if (done) return;
+    if (done || advancingRef.current) return;
     if (started.current === null && next) started.current = performance.now();
     const d = typingDelta(value, next, target);
     if (settings.sfx && d.total > 0) void cue("key");
@@ -148,6 +222,7 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
   };
 
   const finishItem = (final: string) => {
+    if (advancingRef.current) return;
     const ms = started.current ? performance.now() - started.current : 0;
     const accepted = correctCharacterCount(final, target);
     if (settings.sfx) void cue("correct");
@@ -155,11 +230,31 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
     const nt = { ...t, accepted: t.accepted + accepted, ms: t.ms + ms };
     totalsRef.current = nt;
     setTotals(nt);
+    advanceRound(nt);
+  };
+
+  const hintNextWord = () => {
+    const start = Math.max(value.length, hintLen);
+    let idx = start;
+    while (idx < target.length && target[idx] === " ") idx++;
+    while (idx < target.length && target[idx] !== " ") idx++;
+    if (idx < target.length && target[idx] === " ") idx++;
+    setHintLen(Math.min(target.length, idx));
+    input.current?.focus();
+  };
+
+  const skipItem = () => {
+    if (done || advancingRef.current) return;
+    stopAudio();
+    setSkipped((n) => n + 1);
+    const nt = totalsRef.current;
     if (i + 1 >= entries.length) {
       setDone(true);
       const m = typingMetrics(nt.correct, nt.typed, nt.accepted, nt.ms);
       store.progress((p) => ({ ...p, typing: [...p.typing, { at: Date.now(), mode, items: entries.length, wpm: m.wpm, accuracy: m.accuracy }].slice(-500) }));
-    } else window.setTimeout(() => setI(i + 1), 260);
+    } else {
+      setI((n) => n + 1);
+    }
   };
 
   const m = typingMetrics(totals.correct, totals.typed, totals.accepted, totals.ms);
@@ -174,7 +269,9 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
           <h1 className="display">
             {m.wpm} <small>WPM</small>
           </h1>
-          <p className="lede">准确率 {m.accuracy}% · {entries.length} 项</p>
+          <p className="lede">
+            准确率 {m.accuracy}% · {entries.length} 项{skipped > 0 ? `（跳过 ${skipped} 项）` : ""}
+          </p>
           <div className="summary-actions">
             <button className="btn btn-ghost" onClick={onExit}>
               返回
@@ -204,27 +301,60 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
       <section className="typing-stage" onClick={() => input.current?.focus()}>
         {mode === "word" && (
           <div className="typing-cue">
-            <Illustration src={atlas.img(e)} word={e.w} topic={0} eager />
+            <Illustration src={atlas.img(e)} word={e.w} topic={topicIdx} eager />
             <p>
               <span className="pos">{e.senses[0].pos}</span> {e.senses[0].zh}
             </p>
           </div>
         )}
-        {mode !== "word" && (
-          <p className="typing-zh">
-            {mode === "dictation" && (
-              <button className="link" onClick={() => play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent)}>
-                再听一遍
+        {mode !== "word" && <p className="typing-zh">{e.ex[0].zh}</p>}
+        <div className="typing-controls" onClick={(ev) => ev.stopPropagation()}>
+          <button
+            type="button"
+            className="chip-btn"
+            onClick={() => {
+              replay(false);
+              input.current?.focus();
+            }}
+          >
+            <Volume2 size={15} /> {mode === "word" ? "听发音" : "再听一遍"} <kbd>Tab</kbd>
+          </button>
+          <button
+            type="button"
+            className="chip-btn"
+            onClick={() => {
+              replay(true);
+              input.current?.focus();
+            }}
+          >
+            慢速 0.72×
+          </button>
+          {mode === "dictation" && (
+            <>
+              <button type="button" className="chip-btn" onClick={hintNextWord} disabled={revealed || hintLen >= target.length}>
+                <Lightbulb size={15} /> 提示一词
               </button>
-            )}
-            {e.ex[0].zh}
-          </p>
-        )}
+              <button
+                type="button"
+                className={`chip-btn ${revealed ? "is-on" : ""}`}
+                onClick={() => {
+                  setRevealed((r) => !r);
+                  input.current?.focus();
+                }}
+              >
+                <Eye size={15} /> {revealed ? "隐藏原文" : "显示原文"}
+              </button>
+              <button type="button" className="chip-btn" onClick={skipItem}>
+                <SkipForward size={15} /> 跳过
+              </button>
+            </>
+          )}
+        </div>
         <p className={`typing-text ${mode === "word" ? "is-word" : ""} ${mode === "dictation" ? "is-hidden" : ""}`} lang="en" aria-hidden="true">
           {chars.map((ch, k) => {
             const t = typed[k];
             const cls = t === undefined ? (k === typed.length ? "is-caret" : "") : same(t, ch) ? "is-ok" : "is-bad";
-            const show = mode === "dictation" && t === undefined ? (ch === " " ? " " : /[A-Za-z]/.test(ch) ? "·" : ch) : ch;
+            const show = mode === "dictation" && !revealed && t === undefined && k >= hintLen ? (ch === " " ? " " : /[A-Za-z]/.test(ch) ? "·" : ch) : ch;
             return (
               <span key={k} className={cls}>
                 {show}
@@ -237,6 +367,12 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
           className="typing-input"
           value={value}
           onChange={(ev) => onChange(ev.target.value)}
+          onKeyDown={(ev) => {
+            if (ev.key === "Tab") {
+              ev.preventDefault();
+              replay(ev.shiftKey);
+            }
+          }}
           autoFocus
           autoCapitalize="off"
           autoCorrect="off"
@@ -245,7 +381,10 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
           aria-label="在这里输入"
         />
         <p className="muted typing-help">
-          {mode === "dictation" ? "听不清可以点「再听一遍」。" : "直接开始输入，全部正确后自动进入下一项。"} 第 {i + 1}/{entries.length} 项
+          {mode === "dictation"
+            ? "按 Tab 重播，Shift+Tab 慢速；听不清可点「提示一词」「显示原文」或「跳过」。"
+            : "直接开始输入，按 Tab 重播发音，全部正确后自动进入下一项。"}{" "}
+          第 {i + 1}/{entries.length} 项
         </p>
       </section>
     </div>

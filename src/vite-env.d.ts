@@ -1,1 +1,9 @@
 /// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+  readonly VITE_PUBLIC_FULL_SITE?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}

@@ -83,6 +83,7 @@ export interface Atlas {
   sourceStats?: AtlasSourceStats;
   words: WordRef[];
   byId: Map<string, WordRef>;
+  byWord: Map<string, WordRef>;
   /** Loads full entries; chunked for the open atlas, in-memory for private sets. */
   entry: (id: string) => Promise<Entry>;
   peek: (id: string) => Entry | undefined;

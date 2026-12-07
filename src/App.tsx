@@ -2,10 +2,17 @@ import { BookOpen, ChevronLeft, ChevronRight, Compass, Github, Keyboard, Moon, S
 import { useCallback, useEffect, useState } from "react";
 import { auth } from "@appdeploy/client";
 import { AtlasContext, useAtlas, useEntry } from "./atlas/context";
-import { FullCatalogAuthRequiredError, FullCatalogCapacityError, loadFullRedbookAtlas, loadPrivateAtlas } from "./atlas/data";
+import {
+  FullCatalogAuthRequiredError,
+  FullCatalogCapacityError,
+  isNetworkTransportError,
+  loadFullRedbookAtlas,
+  loadPrivateAtlas,
+  readOfflineEntitlement,
+} from "./atlas/data";
 import { ensureOfflineWorker } from "./lib/offline";
 import type { Atlas } from "./atlas/types";
-import { REPO_URL } from "./config";
+import { IS_PUBLIC_FULL_SITE, REPO_URL } from "./config";
 import { closeWord, currentLocation, go, openWord, useLocation, type Route } from "./lib/router";
 import { AtlasPage } from "./pages/Atlas";
 import { About } from "./pages/About";
@@ -16,6 +23,7 @@ import { Practice } from "./pages/Practice";
 import { QaReview } from "./pages/QaReview";
 import { Today } from "./pages/Today";
 import { cue } from "./lib/sound";
+import { play, playSequence, playSlow, setAudioPreferences, stopAudio, warmVoices } from "./lib/audio";
 import { store, useStore } from "./store/store";
 import { signIn, startCloudSync, useCloud } from "./store/cloud";
 import { EntryView } from "./ui/EntryView";
@@ -24,7 +32,7 @@ import { Logo } from "./ui/Logo";
 import { Palette } from "./ui/Palette";
 import { Sheet } from "./ui/Sheet";
 import { shouldShowSplash, Splash } from "./ui/Splash";
-import { Toasts } from "./ui/Toast";
+import { toast, Toasts } from "./ui/Toast";
 
 const NAV: { page: Route["page"]; label: string; icon: typeof Compass }[] = [
   { page: "today", label: "今日", icon: Compass },
@@ -35,30 +43,71 @@ const NAV: { page: Route["page"]; label: string; icon: typeof Compass }[] = [
 
 function useTheme() {
   const theme = useStore((s) => s.settings.theme);
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => setSystemDark(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const dark = theme === "dark" || (theme === "system" && systemDark);
   useEffect(() => {
     const root = document.documentElement;
     if (theme === "system") root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", theme);
-    const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0D1120" : "#F6F1E7");
-  }, [theme]);
-  return theme;
+  }, [theme, dark]);
+  return { theme, dark };
 }
 
 export default function App() {
   const [atlas, setAtlas] = useState<Atlas | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useTheme();
+  const { dark } = useTheme();
+  const accent = useStore((s) => s.settings.accent);
+  const speechRate = useStore((s) => s.settings.speechRate);
+  const autoplay = useStore((s) => s.settings.autoplay);
+
+  useEffect(() => {
+    warmVoices();
+  }, []);
+
+  useEffect(() => {
+    setAudioPreferences({ accent, rate: speechRate, autoplay });
+  }, [accent, speechRate, autoplay]);
 
   useEffect(() => {
     let alive = true;
     void (async () => {
       try {
-        await ensureOfflineWorker();
-        const user = import.meta.env.DEV ? null : await auth.getUser();
+        // Register the offline worker in the background so slow ZIP/SW install never stalls app boot.
+        void ensureOfflineWorker();
+        let user: { userId?: string } | null = null;
+        let offlineFallback = false;
+        let activeUid: string | null = null;
+        if (!import.meta.env.DEV && !IS_PUBLIC_FULL_SITE) {
+          try {
+            user = (await auth.getUser()) as { userId?: string } | null;
+            activeUid = user?.userId ?? null;
+          } catch (authError) {
+            const ent = isNetworkTransportError(authError) ? readOfflineEntitlement() : null;
+            if (ent) {
+              offlineFallback = true;
+              activeUid = ent.uid;
+            } else {
+              throw authError;
+            }
+          }
+        }
         let selected: Atlas;
         try {
-          selected = await loadFullRedbookAtlas(!!user);
+          selected = await loadFullRedbookAtlas(IS_PUBLIC_FULL_SITE || !!user, { userId: activeUid, offlineFallback });
         } catch (loadError) {
           if (
             !(loadError instanceof FullCatalogAuthRequiredError) &&
@@ -72,8 +121,8 @@ export default function App() {
         }
         // Full and 100-word sample deliberately share the stable dataset ID:
         // existing card IDs and cloud progress therefore carry forward unchanged.
-        store.useDataset(selected.id);
-        void startCloudSync(selected.id);
+        store.useDataset(selected.id, activeUid);
+        if (!IS_PUBLIC_FULL_SITE) void startCloudSync(selected.id);
         setAtlas(selected);
       } catch (bootError) {
         const message = bootError instanceof Error ? bootError.message : "未知错误";
@@ -104,15 +153,15 @@ export default function App() {
     );
   return (
     <AtlasContext.Provider value={atlas}>
-      <Shell />
+      <Shell dark={dark} />
     </AtlasContext.Provider>
   );
 }
 
-function Shell() {
+function Shell({ dark }: { dark: boolean }) {
   const { route, word } = useLocation();
   const onboarded = useStore((s) => s.settings.onboarded);
-  const theme = useStore((s) => s.settings.theme);
+  const accent = useStore((s) => s.settings.accent);
   const cloud = useCloud();
   const [palette, setPalette] = useState(false);
   const [splash, setSplash] = useState(shouldShowSplash);
@@ -138,7 +187,11 @@ function Shell() {
     if (!word) window.scrollTo({ top: 0 });
   }, [route.page]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const toggleAccent = () => {
+    const next = accent === "uk" ? "us" : "uk";
+    store.settings({ accent: next });
+    toast(`已切换为${next === "uk" ? "英式" : "美式"}发音`);
+  };
 
   return (
     <div className={`app ${focus ? "is-focus" : ""}`}>
@@ -160,6 +213,16 @@ function Shell() {
               <span>搜索单词</span>
               <kbd>⌘K</kbd>
             </button>
+            <button
+              className="accent-toggle"
+              type="button"
+              onClick={toggleAccent}
+              aria-label={`当前${accent === "uk" ? "英式" : "美式"}发音，点击切换`}
+              title={`当前${accent === "uk" ? "英式" : "美式"}发音，点击切换`}
+            >
+              <span className={accent === "uk" ? "is-on" : ""}>英</span>
+              <span className={accent === "us" ? "is-on" : ""}>美</span>
+            </button>
             <AmbiencePicker />
             <button className="icon-btn" onClick={() => store.settings({ theme: dark ? "light" : "dark" })} aria-label={dark ? "切换到浅色" : "切换到深色"}>
               {dark ? <Sun size={19} /> : <Moon size={19} />}
@@ -167,23 +230,24 @@ function Shell() {
             <a className="icon-btn hide-sm" href="#/about" aria-label="关于与开源" title="关于与开源">
               <Github size={19} />
             </a>
-            {cloud.user ? (
-              <a className="account-entry is-signed-in" href="#/me" title={cloud.user.email || "账号与同步设置"}>
-                <User size={16} />
-                <span>{cloud.user.name || "已登录"}</span>
-              </a>
-            ) : (
-              <button
-                className="account-entry"
-                type="button"
-                onClick={() => void signIn()}
-                disabled={!cloud.ready}
-                aria-label={import.meta.env.DEV ? "登录并同步学习进度" : "登录并解锁完整 6,529 词词库"}
-              >
-                <User size={16} />
-                <span>{cloud.ready ? (import.meta.env.DEV ? "登录同步进度" : "登录解锁全词库") : "检查账号…"}</span>
-              </button>
-            )}
+            {!IS_PUBLIC_FULL_SITE &&
+              (cloud.user ? (
+                <a className="account-entry is-signed-in" href="#/me" title={cloud.user.email || "账号与同步设置"}>
+                  <User size={16} />
+                  <span>{cloud.user.name || "已登录"}</span>
+                </a>
+              ) : (
+                <button
+                  className="account-entry"
+                  type="button"
+                  onClick={() => void signIn()}
+                  disabled={!cloud.ready}
+                  aria-label={import.meta.env.DEV ? "登录并同步学习进度" : "登录并解锁完整 6,529 词词库"}
+                >
+                  <User size={16} />
+                  <span>{cloud.ready ? (import.meta.env.DEV ? "登录同步进度" : "登录解锁全词库") : "检查账号…"}</span>
+                </button>
+              ))}
           </div>
         </header>
       )}
@@ -202,7 +266,7 @@ function Shell() {
         <footer className="footer">
           <Logo compact />
           <p>
-            按红宝书顺序学习 · 项目源码 ·{" "}
+            按词库顺序学习 · 项目源码 ·{" "}
             <a href={REPO_URL} target="_blank" rel="noreferrer">
               GitHub
             </a>{" "}
@@ -224,7 +288,7 @@ function Shell() {
 
       <WordSheet id={word} />
       <Palette open={palette} onClose={() => setPalette(false)} />
-      {!onboarded && route.page !== "about" && route.page !== "qa" && !splash && <Onboarding />}
+      {!onboarded && !word && route.page !== "about" && route.page !== "qa" && !splash && <Onboarding />}
       {splash && <Splash onDone={() => setSplash(false)} />}
       <Toasts />
       <AmbienceController />
@@ -234,32 +298,67 @@ function Shell() {
 
 function WordSheet({ id }: { id: string | null }) {
   const atlas = useAtlas();
+  const accent = useStore((s) => s.settings.accent);
+  const speechRate = useStore((s) => s.settings.speechRate);
   const opened = id !== null;
   useEffect(() => {
     if (opened && store.get().settings.sfx) void cue("page");
   }, [opened]);
+  useEffect(() => () => stopAudio(), [id]);
   const { entry, error } = useEntry(id);
   const ref = id ? atlas.byId.get(id) : undefined;
+  const handleClose = useCallback(() => {
+    stopAudio();
+    closeWord();
+  }, []);
   const neighbor = useCallback(
     (d: number) => {
       if (!ref) return;
       const n = atlas.words[ref.order + d];
-      if (n) go(currentLocation().route, n.id, true);
+      if (n) {
+        stopAudio();
+        go(currentLocation().route, n.id, true);
+      }
     },
     [atlas, ref],
   );
   useEffect(() => {
     if (!id) return;
     const on = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === "INPUT") return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (e.key === "ArrowLeft") neighbor(-1);
-      if (e.key === "ArrowRight") neighbor(1);
+      else if (e.key === "ArrowRight") neighbor(1);
+      else if (entry && (e.key === "r" || e.key === "R")) {
+        e.preventDefault();
+        const alt = accent === "uk" ? "us" : "uk";
+        void play(atlas.audio(entry, accent), entry.w, accent, speechRate, {
+          fallbackUrls: [atlas.audio(entry, alt)],
+        });
+      } else if (entry && (e.key === "s" || e.key === "S")) {
+        e.preventDefault();
+        const alt = accent === "uk" ? "us" : "uk";
+        void playSlow(atlas.audio(entry, accent), entry.w, accent, {
+          fallbackUrls: [atlas.audio(entry, alt)],
+        });
+      } else if (entry && entry.ex.length > 0 && (e.key === "e" || e.key === "E")) {
+        e.preventDefault();
+        const alt = accent === "uk" ? "us" : "uk";
+        void playSequence(
+          [
+            { url: atlas.audio(entry, accent), fallbackUrls: [atlas.audio(entry, alt)], text: entry.w, accent, kind: "word" },
+            { url: atlas.audio(entry, "ex"), text: entry.ex[0].en, accent, kind: "example" },
+          ],
+          { id: `entry-seq:${entry.id}`, accent, rate: speechRate, gapMs: 360 },
+        );
+      }
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [id, neighbor]);
+  }, [id, neighbor, entry, atlas, accent, speechRate]);
   return (
-    <Sheet open={!!id} onClose={closeWord} label={ref ? `${ref.word} 词条` : "词条"} wide>
+    <Sheet open={!!id} onClose={handleClose} label={ref ? `${ref.word} 词条` : "词条"} wide>
       {entry ? (
         <EntryView key={entry.id} entry={entry} />
       ) : error ? (

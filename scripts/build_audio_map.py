@@ -31,10 +31,29 @@ def parse_audio_sources(raw: str) -> dict[str, list[tuple[int, str]]]:
         accent_m = re.search(r'data-dictionary-accent="([a-z]+)"', tag, flags=re.I)
         src_m = re.search(r'src="([^"]+)"', tag, flags=re.I)
         source_m = re.search(r'data-dictionary-source="([a-z]+)"', tag, flags=re.I)
+        aria_m = re.search(r'aria-label="([^"]+)"', tag, flags=re.I)
         if not src_m:
             continue
-        accent = (accent_m.group(1) if accent_m else "uk").lower()
-        source = (source_m.group(1) if source_m else "").lower()
+        aria = aria_m.group(1) if aria_m else ""
+        if accent_m:
+            accent = accent_m.group(1).lower()
+        elif "美式" in aria or "美音" in aria:
+            accent = "us"
+        elif "英式" in aria or "英音" in aria:
+            accent = "uk"
+        else:
+            accent = "uk"
+
+        if source_m:
+            source = source_m.group(1).lower()
+        elif "牛津" in aria:
+            source = "oxford"
+        elif "剑桥" in aria:
+            source = "cambridge"
+        elif "韦氏" in aria:
+            source = "webster"
+        else:
+            source = ""
         rank = AUDIO_PREFERENCE.index(source) if source in AUDIO_PREFERENCE else len(AUDIO_PREFERENCE)
         out.setdefault(accent, []).append((rank, src_m.group(1)))
     return {a: [s for _, s in sorted(v)] for a, v in out.items()}
@@ -48,21 +67,32 @@ def main() -> int:
 
     con = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
     models = json.loads(con.execute("SELECT models FROM col").fetchone()[0])
-    model = next(m for m in models.values() if "词汇" in m.get("name", "") and "Audio" in [f["name"] for f in m.get("flds", [])] and "合并" not in m.get("name", ""))
-    ix = {n: i for i, n in enumerate([f["name"] for f in model["flds"]])}
-    mid = int(next(k for k, v in models.items() if v is model))
-    rows = con.execute("SELECT flds FROM notes WHERE mid=?", (mid,)).fetchall()
+    primary_model = next(m for m in models.values() if "词汇" in m.get("name", "") and "Audio" in [f["name"] for f in m.get("flds", [])] and "合并" not in m.get("name", ""))
+    merged_models = [m for m in models.values() if "合并" in m.get("name", "") and "Audio" in [f["name"] for f in m.get("flds", [])]]
+
+    by_word: dict[str, tuple[list[str], dict[str, int]]] = {}
+    for model in [primary_model, *merged_models]:
+        ix = {n: i for i, n in enumerate([f["name"] for f in model["flds"]])}
+        if "Word" not in ix or "Audio" not in ix:
+            continue
+        mid = int(next(k for k, v in models.items() if v is model))
+        rows = con.execute("SELECT flds FROM notes WHERE mid=?", (mid,)).fetchall()
+        for r in rows:
+            parts = r[0].split("\x1f")
+            key = parts[ix["Word"]].strip().casefold()
+            if key not in by_word:
+                by_word[key] = (parts, ix)
     con.close()
-    by_word = {r[0].split("\x1f")[ix["Word"]].strip().casefold(): r[0].split("\x1f") for r in rows}
 
     audio_map: dict[str, dict[str, str]] = {}
     missing_word = 0
     for entry in master:
         wid, hw = entry["id"], entry["headword"]
-        row = by_word.get(hw.casefold())
-        if not row:
+        hit = by_word.get(hw.casefold())
+        if not hit:
             missing_word += 1
             continue
+        row, ix = hit
         resolved: dict[str, str] = {}
         for accent, srcs in parse_audio_sources(row[ix["Audio"]]).items():
             for s in srcs:

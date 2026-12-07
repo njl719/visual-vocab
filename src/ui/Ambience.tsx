@@ -1,6 +1,6 @@
 import { AudioLines, Check, CloudRain, Coffee, Flame, Sailboat, Sparkles, Trees, VolumeX, Waves } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { AMBIENCE, primeCues, setAmbience, type AmbienceId } from "../lib/sound";
+import { AMBIENCE, primeCues, setAmbience, setAmbienceBackgroundPaused, type AmbienceId } from "../lib/sound";
 import { store, useStore } from "../store/store";
 
 const ICONS: Record<AmbienceId, typeof CloudRain> = { stars: Sparkles, rain: CloudRain, sea: Waves, forest: Trees, fire: Flame, voyage: Sailboat, cafe: Coffee };
@@ -25,6 +25,18 @@ export function AmbienceController() {
   useEffect(() => {
     if (armed) void setAmbience(ambience === "off" ? null : ambience, volume);
   }, [armed, ambience, volume]);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibility = () => {
+      setAmbienceBackgroundPaused(document.visibilityState === "hidden");
+    };
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      setAmbienceBackgroundPaused(false);
+    };
+  }, []);
   return null;
 }
 

@@ -1,9 +1,10 @@
 import { ArrowUpRight, Download, Github, Heart } from "lucide-react";
 import { useAtlas } from "../atlas/context";
-import { REPO_URL } from "../config";
+import { APK_FILENAME, APK_VERSION, IS_PUBLIC_FULL_SITE, REPO_URL } from "../config";
 
 export function About() {
   const atlas = useAtlas();
+  const base = (import.meta.env?.BASE_URL ?? "/").replace(/\/$/, "");
   return (
     <div className="page about">
       <header className="about-hero">
@@ -11,20 +12,21 @@ export function About() {
           <p className="eyebrow">关于词光</p>
           <h1 className="display">把 6,529 个词，放回你的星图。</h1>
           <p className="lede">
-            词光 Visual Vocab 以 2027 版考研英语《红宝书》为目标词库。当前加载 {atlas.count.toLocaleString()} 个词条、{atlas.examples.toLocaleString()} 条例句和 {atlas.illustrated.toLocaleString()} 个可用插图，并用 FSRS 间隔复习安排巩固。
+            词光 Visual Vocab 收录作者自主整理的 2027 考研英语词库。当前加载 {atlas.count.toLocaleString()} 个词条、{atlas.examples.toLocaleString()} 条例句和 {atlas.illustrated.toLocaleString()} 个记忆插图，配合英美发音、助记卡片与 FSRS 间隔复习算法。
           </p>
           <p className="lede">
-            {import.meta.env.DEV
-              ? "本机开发预览已加载完整 6,529 词；线上游客体验 100 词，登录后解锁完整词库。线上完整词库通过登录保护的后端分块接口加载，不放入公开静态资源或 GitHub。"
-              : "游客可体验 100 词样板；登录后解锁完整 6,529 词。完整词库通过登录保护的后端分块接口加载，不放入公开静态资源或 GitHub。"}
-            学习记录保存在本机，可随时导出备份。
+            {IS_PUBLIC_FULL_SITE
+              ? "完整 6,529 词与全量配图、发音已面向所有访问者公开开放，无需注册登录即可直接开始学习；学习记录保存在本机，可随时导出 JSON 备份。"
+              : import.meta.env.DEV
+                ? "本机开发预览已加载完整 6,529 词；公开版本通过 GitHub Pages 免登录向所有访问者开放。学习记录保存在本机，可随时导出备份。"
+                : "完整 6,529 词配合视觉记忆、英美发音与 FSRS 间隔复习。学习记录保存在本机，可随时导出备份。"}
           </p>
           <div className="about-actions">
             <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noreferrer">
               <Github size={18} /> 在 GitHub 上查看
             </a>
-            <a className="btn btn-ghost" href="/resources/VisualVocab-1.0.0.apk" download>
-              <Download size={18} /> 下载 Android APK
+            <a className="btn btn-ghost" href={`${base}/resources/${APK_FILENAME}`} download={APK_FILENAME}>
+              <Download size={18} /> 下载 Android APK (v{APK_VERSION})
             </a>
           </div>
         </div>
@@ -76,6 +78,18 @@ export function About() {
             </div>
             <div>
               <dt>
+                <kbd>R</kbd> / <kbd>S</kbd> / <kbd>E</kbd>
+              </dt>
+              <dd>朗读发音 / 慢速朗读 / 词句连读</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>Tab</kbd>
+              </dt>
+              <dd>打字与听写时重播发音（Shift+Tab 慢速）</dd>
+            </div>
+            <div>
+              <dt>
                 <kbd>←</kbd> <kbd>→</kbd>
               </dt>
               <dd>词卡里切换上一个、下一个</dd>
@@ -92,7 +106,7 @@ export function About() {
         <section className="panel">
           <h3 className="eyebrow">内容从哪里来</h3>
           <p className="muted">
-            完整词表、IPA 与释义来自经哈希核验后私有保存的 2027 版考研英语《红宝书》社区 Anki 数据；线上完整词库只对登录用户开放，本机开发预览从被 Git 忽略的 .local 读取，不上传到 GitHub 或公开静态资源。636 张 GitHub 配图已通过语义审核，来源与署名：<a href="https://github.com/designfuchen/word-atlas" target="_blank" rel="noreferrer">Word Atlas contributors · designfuchen/word-atlas</a>，<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>，固定提交 c70d57d2b697f4de6ad512c62ba9495c4e5dc61c。待审核、HOLD 或尚未找到合适图片的词条不启用配图；6,377 条自动提取释义仍需逐条人工复核。
+            完整 6,529 词词表、音标、释义、例句、搭配与助记由项目作者自行搜集整理并补齐。部分基础插画与发音复用上游开放词库：<a href="https://github.com/designfuchen/word-atlas" target="_blank" rel="noreferrer">Word Atlas contributors · designfuchen/word-atlas</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>，固定提交 c70d57d2b697f4de6ad512c62ba9495c4e5dc61c）；其余 2,006 张插画与补充发音由项目独立管线制作并通过语义核验。
           </p>
           <p className="muted">词光不是官方考研词表，也不承诺提分。它只想把背单词这件事，做得好看一点、扎实一点。</p>
         </section>
@@ -100,7 +114,7 @@ export function About() {
         <section className="panel">
           <h3 className="eyebrow">给开发者</h3>
           <p className="muted">
-            仓库里是应用代码、红宝书词库 Schema 与校验器（<code>data/redbook-2027/</code>、<code>scripts/</code>、<code>tests/</code>）；红宝书原始资料与生成的私有数据保存在被 Git 忽略的 <code>.local/</code>，不对外分发。基于本项目代码做自己的词库应用时，请遵守上游 MIT 许可与内容授权边界。
+            GitHub 仓库（<code>main</code> 分支）包含前端应用源码、FSRS 复习引擎、校验门禁与构建脚本（<code>src/</code>、<code>scripts/</code>、<code>tests/</code>），以 MIT 协议开源；在线网页通过 GitHub Pages（<code>gh-pages</code>）自动托管公开访问。基于本项目开发时，请遵守 MIT 与 CC BY 4.0 署名要求。
           </p>
           <a className="link" href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer">
             阅读文档 <ArrowUpRight size={14} />

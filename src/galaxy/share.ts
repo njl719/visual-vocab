@@ -6,6 +6,7 @@ const SANS = '-apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei
 /** "My word galaxy": the live render framed as a 4:5 poster. */
 export async function shareGalaxy(source: HTMLCanvasElement, lit: number, total: number) {
   try {
+    if (!source.width || !source.height) throw new Error("canvas empty");
     const W = 1080;
     const H = 1350;
     const c = document.createElement("canvas");

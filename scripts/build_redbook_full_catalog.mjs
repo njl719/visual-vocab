@@ -42,6 +42,96 @@ const sampleCatalog = readJson('public/redbook/catalog.json');
 const openEntries = readJson('data/word-atlas.json');
 const openIndex = readJson('public/atlas/index.json');
 const coverage = readJson('.local/image-audit/github-source/20261110/github-image-coverage-6529-v10.json');
+const promoLedgerPath = path.join(ROOT, '.local/image-audit/semantic-promo-20261201/approved-matches.json');
+const promoLedger = fs.existsSync(promoLedgerPath) ? JSON.parse(fs.readFileSync(promoLedgerPath, 'utf8')) : null;
+const normalizedDir = path.join(ROOT, '.local/image-audit/semantic-promo-20261201/normalized');
+const audioMapPath = path.join(ROOT, '.local/redbook-2027/audio-map.json');
+const localAudioMap = fs.existsSync(audioMapPath) ? JSON.parse(fs.readFileSync(audioMapPath, 'utf8')) : {};
+const sensePosMapPath = path.join(ROOT, '.local/redbook-2027/sense-pos-map.json');
+const sensePosMap = fs.existsSync(sensePosMapPath)
+  ? (JSON.parse(fs.readFileSync(sensePosMapPath, 'utf8')).items ?? {})
+  : {};
+const localExamplesPath = path.join(ROOT, '.local/redbook-2027/kaoyan-examples-1651.json');
+const localExamplesMap = fs.existsSync(localExamplesPath)
+  ? (JSON.parse(fs.readFileSync(localExamplesPath, 'utf8')).items ?? {})
+  : {};
+const fullEnrichmentPath = path.join(ROOT, '.local/redbook-2027/full-enrichment-6529.json');
+const requiredEnrichmentPath = fs.existsSync(fullEnrichmentPath)
+  ? fullEnrichmentPath
+  : path.join(ROOT, '.local/redbook-2027/required-enrichment-1853.json');
+const requiredEnrichmentMap = fs.existsSync(requiredEnrichmentPath)
+  ? (JSON.parse(fs.readFileSync(requiredEnrichmentPath, 'utf8')).items ?? {})
+  : {};
+
+const GLUED_SENSE_PREFIX_RE =
+  /^义：.+?\s+((?:(?:phr\.\s*v|interj|modal|prep|conj|pron|abbr|pref|suff|adj|adv|det|art|num|int|aux|vt|vi|pl|n|v|a|ad)\.)(?:\s*,\s*(?:phr\.\s*v|interj|modal|prep|conj|pron|abbr|pref|suff|adj|adv|det|art|num|int|aux|vt|vi|pl|n|v|a|ad)\.)*)\s+(.+)$/i;
+
+function sanitizeRedbookSenses(rawSenses, defaultPos, overrideSensePos) {
+  const cleanedSenses = [];
+  const resolvedPos = [];
+  let hasDistinctPos = Boolean(overrideSensePos);
+  for (let i = 0; i < rawSenses.length; i += 1) {
+    const raw = String(rawSenses[i] ?? '').trim();
+    const glued = raw.match(GLUED_SENSE_PREFIX_RE);
+    const extractedPos = glued ? glued[1].replace(/\s+/g, ' ').replace(/,\s*$/, '').trim() : '';
+    const text = glued ? glued[2].trim() : raw;
+    const posTag = overrideSensePos?.[i] || extractedPos || defaultPos;
+    if (extractedPos && posTag !== defaultPos) hasDistinctPos = true;
+    cleanedSenses.push(text);
+    resolvedPos.push(posTag);
+  }
+  return {
+    senses: cleanedSenses,
+    sensePos: hasDistinctPos ? resolvedPos : null,
+  };
+}
+
+function decodeHtmlEntities(value) {
+  return String(value ?? '')
+    .replace(/&#x27;|&#39;|&apos;/gi, "'")
+    .replace(/&quot;/gi, '"')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>');
+}
+
+// Authentic Oxford/Redbook POS tags for the 9 legacy entries whose source field was "待核".
+const CURATED_POS_OVERRIDES = new Map([
+  ['rb27-aboard-2774', 'adv., prep.'],
+  ['rb27-hi-4692', 'interj.'],
+  ['rb27-liter-4754', 'n.'],
+  ['rb27-every-5111', 'det.'],
+  ['rb27-everywhere-5116', 'adv.'],
+  ['rb27-goodbye-5147', 'interj., n.'],
+  ['rb27-ninety-5271', 'num.'],
+  ['rb27-twenty-5464', 'num.'],
+  ['rb27-hooray-5859', 'interj.'],
+]);
+
+// Audited pronunciation-equivalent UK/US & hyphenation variants in public/atlas/audio/ (CC BY 4.0).
+const SPELLING_VARIANTS = new Map([
+  ['skeptical', 'sceptical'],
+  ['characterise', 'characterize'],
+  ['speciality', 'specialty'],
+  ['fulfill', 'fulfil'],
+  ['fiber', 'fibre'],
+  ['center', 'centre'],
+  ['harbor', 'harbour'],
+  ['odor', 'odour'],
+  ['labour', 'labor'],
+  ['meter', 'metre'],
+  ['enroll', 'enrol'],
+  ['cozy', 'cosy'],
+  ['distill', 'distil'],
+  ['mould', 'mold'],
+  ['millimeter', 'millimetre'],
+  ['neighbor', 'neighbour'],
+  ['sulfur', 'sulphur'],
+  ['tumor', 'tumour'],
+  ['color', 'colour'],
+  ['e mail', 'email'],
+  ['dishonor', 'dishonour'],
+]);
 
 assert(master.length === 6529, `Expected 6,529 ordered Redbook words, got ${master.length}`);
 assert(expansion.length === 6529, `Expected 6,529 expansion records, got ${expansion.length}`);
@@ -56,6 +146,46 @@ const sampleById = new Map(sampleCatalog.words.map((word) => [word.id, word]));
 const openByWord = new Map(openEntries.map((word) => [normalize(word.w), word]));
 const openIndexByWord = new Map(openIndex.words.map((row) => [normalize(row[1]), row]));
 const coverageById = new Map(coverage.items.map((item) => [item.id, item]));
+const promoById = new Map((promoLedger?.approved ?? []).map((item) => [item.id, item]));
+const atlasImgSlugs = new Set(
+  fs.readdirSync(path.join(ROOT, 'public/atlas/img')).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -5)),
+);
+
+function normSentence(s) {
+  return String(s ?? '')
+    .toLowerCase()
+    .trim()
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, ' ');
+}
+
+// Exact normalized-text lookup for Open Atlas ex2 audio so cross-word identical sentences (e.g. essential -> water) bind with 100% text fidelity.
+const openEx2AudioByText = new Map();
+for (const oe of openEntries) {
+  const row = openIndexByWord.get(normalize(oe.w));
+  const id = row?.[0] ?? oe.id;
+  const media = row?.[6] ?? 0;
+  if (id && (media & 16) && oe.ex?.[1]?.en) {
+    const k = normSentence(oe.ex[1].en);
+    if (k && !openEx2AudioByText.has(k)) openEx2AudioByText.set(k, id);
+  }
+}
+
+function sanitizeIpaPair(id, rawUk, rawUs) {
+  if (id === 'rb27-a-an-5059') {
+    return { ipaUk: '/ə; eɪ/ · /æn/', ipaUs: '/ə; eɪ/ · /æn; ən/' };
+  }
+  if (id === 'rb27-okay-ok-5290') {
+    return { ipaUk: '/ˌəʊˈkeɪ/', ipaUs: '/ˈoʊˈkeɪ; oʊˈkeɪ/' };
+  }
+  const clean = (s) =>
+    String(s ?? '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  return { ipaUk: clean(rawUk), ipaUs: clean(rawUs) };
+}
 
 const seenIds = new Set();
 const seenWords = new Set();
@@ -63,104 +193,180 @@ const seenWords = new Set();
 const words = master.map((source, index) => {
   const expanded = expansionById.get(source.id);
   const sample = sampleById.get(source.id);
-  const open = openByWord.get(normalize(source.headword));
-  const openRow = openIndexByWord.get(normalize(source.headword));
+  const headword = decodeHtmlEntities(source.headword).trim();
+  const pos = CURATED_POS_OVERRIDES.get(source.id) ?? source.pos;
+  const normHeadword = normalize(headword);
+  const exactOpen = openByWord.get(normHeadword);
+  const exactOpenRow = openIndexByWord.get(normHeadword);
+  const variantKey = !exactOpenRow ? SPELLING_VARIANTS.get(normHeadword) : undefined;
+  const open = exactOpen ?? (variantKey ? openByWord.get(variantKey) : undefined);
+  const openRow = exactOpenRow ?? (variantKey ? openIndexByWord.get(variantKey) : undefined);
+  const openAudioRow = openRow;
   const imageAudit = coverageById.get(source.id);
+  const promo = promoById.get(source.id);
 
   assert(source.book_order === index + 1, `Redbook order gap at ${source.id}`);
   assert(expanded, `Missing visual-expansion record for ${source.id}`);
   assert(!seenIds.has(source.id), `Duplicate Redbook ID: ${source.id}`);
-  assert(!seenWords.has(normalize(source.headword)), `Duplicate Redbook headword: ${source.headword}`);
+  assert(!seenWords.has(normHeadword), `Duplicate Redbook headword: ${source.headword}`);
   seenIds.add(source.id);
-  seenWords.add(normalize(source.headword));
+  seenWords.add(normHeadword);
 
-  const senses = sample
-    ? [sample.meaning].filter(Boolean)
-    : (expanded.senses_zh ?? []).filter((sense) => typeof sense === 'string' && sense.trim());
+  const expandedSenses = (expanded.senses_zh ?? []).filter((sense) => typeof sense === 'string' && sense.trim());
+  const rawSenses = expandedSenses.length > 0 ? expandedSenses : [sample?.meaning].filter(Boolean);
+  const senseOverride = sensePosMap[source.id] ?? null;
+  const hasAlignedOverride =
+    Boolean(senseOverride) &&
+    Array.isArray(senseOverride.senses) &&
+    Array.isArray(senseOverride.sensePos) &&
+    senseOverride.senses.length === rawSenses.length &&
+    senseOverride.sensePos.length === rawSenses.length;
+  const { senses, sensePos } = sanitizeRedbookSenses(
+    hasAlignedOverride ? senseOverride.senses : rawSenses,
+    pos,
+    hasAlignedOverride ? senseOverride.sensePos : null,
+  );
   assert(senses.length > 0, `Missing Chinese meaning for ${source.headword}`);
+  assert(senses.every((s) => !s.includes('义：') && !s.includes('➫')), `Unparsed sense leak for ${source.id}: ${senses.join(' | ')}`);
 
   const semanticStatus = imageAudit?.semantic_review_status ?? 'unmatched';
-  const visualStatus = sample
-    ? 'sample'
-    : semanticStatus === 'pass' || semanticStatus === 'pass_with_note'
-      ? 'approved'
-      : semanticStatus;
-  const imageName = imageAudit?.image_path?.split('/').pop() ?? '';
-  const imageSlug = imageName.endsWith('.webp') ? imageName.slice(0, -5) : '';
-  const imageUrl = visualStatus === 'approved' && imageSlug
-    ? `${WORD_ATLAS_BASE}/img/${imageSlug}.webp`
-    : null;
+  const promoAtlasSlug = promo?.source === 'designfuchen/word-atlas' && promo.atlasSlug ? promo.atlasSlug : '';
+  const promoLocalNormalized =
+    promo && promo.source !== 'designfuchen/word-atlas' && fs.existsSync(path.join(normalizedDir, `${source.id}.webp`))
+      ? `/local/visual-approved/${source.id}.webp`
+      : null;
+
+  let visualStatus;
+  let imageUrl = null;
+  let localImageUrl = null;
+  if (sample) {
+    visualStatus = 'sample';
+  } else if (promoLocalNormalized) {
+    // Verified local-only completion, correspondence-fix, or quality-upgrade illustration (DEV middleware);
+    // supersedes older or sense-mismatched Word Atlas entries cleanly while keeping prod safe (imageUrl=null).
+    visualStatus =
+      semanticStatus === 'hold'
+        ? 'hold'
+        : semanticStatus === 'pass' || semanticStatus === 'pass_with_note'
+          ? 'pending'
+          : semanticStatus;
+    localImageUrl = promoLocalNormalized;
+  } else if (promoAtlasSlug) {
+    assert(semanticStatus !== 'hold', `Refusing to promote held Word Atlas image for ${source.headword}`);
+    assert(atlasImgSlugs.has(promoAtlasSlug), `Promoted Word Atlas slug missing locally: ${promoAtlasSlug}`);
+    visualStatus = 'approved';
+    imageUrl = `${WORD_ATLAS_BASE}/img/${promoAtlasSlug}.webp`;
+  } else if (semanticStatus === 'pass' || semanticStatus === 'pass_with_note') {
+    const imageName = imageAudit?.image_path?.split('/').pop() ?? '';
+    const imageSlug = imageName.endsWith('.webp') ? imageName.slice(0, -5) : '';
+    visualStatus = 'approved';
+    imageUrl = imageSlug ? `${WORD_ATLAS_BASE}/img/${imageSlug}.webp` : null;
+  } else {
+    visualStatus = semanticStatus;
+  }
 
   const sampleSeq = sample?.seq ?? null;
   const openId = openRow?.[0] ?? open?.id ?? '';
   const openMedia = openRow?.[6] ?? 0;
+  const audioOpenId = openAudioRow?.[0] ?? openId;
+  const audioOpenMedia = openAudioRow?.[6] ?? openMedia;
   const audioUk = sampleSeq
     ? null
-    : openId && (openMedia & 2)
-      ? `${WORD_ATLAS_BASE}/audio/uk/${openId}.mp3`
+    : audioOpenId && (audioOpenMedia & 2)
+      ? `${WORD_ATLAS_BASE}/audio/uk/${audioOpenId}.mp3`
       : null;
   const audioUs = sampleSeq
     ? null
-    : openId && (openMedia & 4)
-      ? `${WORD_ATLAS_BASE}/audio/us/${openId}.mp3`
+    : audioOpenId && (audioOpenMedia & 4)
+      ? `${WORD_ATLAS_BASE}/audio/us/${audioOpenId}.mp3`
       : null;
-  const audioEx = openId && (openMedia & 8)
-    ? `${WORD_ATLAS_BASE}/audio/ex/${openId}.mp3`
-    : null;
-  const audioEx2 = openId && (openMedia & 16)
-    ? `${WORD_ATLAS_BASE}/audio/ex2/${openId}.mp3`
-    : null;
-
+  // Sample words display Redbook-authored sentences, never Word Atlas sentences, so do not attach Open Atlas audioEx.
+  const openExamples = open?.ex ?? [];
+  const curatedExamples = Array.isArray(localExamplesMap[source.id]) ? localExamplesMap[source.id] : [];
+  const enrichment = requiredEnrichmentMap[source.id] ?? null;
+  const sampleDualExamples =
+    sample && Array.isArray(enrichment?.sampleExamples) && enrichment.sampleExamples.length >= 2
+      ? enrichment.sampleExamples
+      : null;
+  const usingOpenExamples = !sample && openExamples.length > 0;
   const examples = sample
-    ? sample.sentence
-      ? [{ en: sample.sentence, zh: sample.translation }]
-      : []
-    : (open?.ex ?? []);
+    ? sampleDualExamples ?? (sample.sentence ? [{ en: sample.sentence, zh: sample.translation }] : [])
+    : usingOpenExamples
+      ? openExamples
+      : curatedExamples;
+  const audioEx =
+    !usingOpenExamples
+      ? null
+      : openId && (openMedia & 8) && examples[0]?.en
+        ? `${WORD_ATLAS_BASE}/audio/ex/${openId}.mp3`
+        : null;
+  const directEx2Id = usingOpenExamples && openId && (openMedia & 16) && examples[1]?.en ? openId : null;
+  const matchedEx2Id =
+    directEx2Id ?? (usingOpenExamples && examples[1]?.en ? (openEx2AudioByText.get(normSentence(examples[1].en)) ?? null) : null);
+  const audioEx2 = matchedEx2Id ? `${WORD_ATLAS_BASE}/audio/ex2/${matchedEx2Id}.mp3` : null;
+  const localAudioEntry = localAudioMap[source.id];
+  const localAudioUk = !sampleSeq && !audioUk && localAudioEntry?.uk ? `/local/audio/${source.id}/uk` : null;
+  const localAudioUs = !sampleSeq && !audioUs && localAudioEntry?.us ? `/local/audio/${source.id}/us` : null;
+  const { ipaUk, ipaUs } = sanitizeIpaPair(source.id, source.ipa_uk, source.ipa_us);
+
   const topicIndex = TOPICS.findIndex((topic) => topic[1] === source.section);
-  assert(topicIndex >= 0, 'Unknown Redbook section for ' + source.headword + ': ' + source.section);
-  assert(source.pos && source.unit && source.ipa_uk && source.ipa_us, 'Missing POS, unit or IPA for ' + source.headword);
+  assert(topicIndex >= 0, 'Unknown Redbook section for ' + headword + ': ' + source.section);
+  assert(pos && pos !== '待核' && source.unit && ipaUk && ipaUs, 'Missing or unverified POS, unit or IPA for ' + headword);
+  assert(!/&#?\w+;/.test(headword), 'HTML entity leaked into headword for ' + source.id + ': ' + headword);
+  assert(!/[<>]/.test(ipaUk) && !/[<>]/.test(ipaUs), 'HTML tag leaked into IPA for ' + headword);
   if (visualStatus === 'approved') {
-    assert(imageAudit?.image_path?.startsWith('public/atlas/img/') && imageAudit.image_path.endsWith('.webp'), 'Approved image path is invalid for ' + source.headword);
+    assert(imageUrl && imageUrl.endsWith('.webp'), 'Approved image URL is invalid for ' + headword);
   }
   const cefr = sample
     ? (sampleCatalog.cefr[sample.cefr] ?? 'B1')
     : (open?.cefr ?? 'B1');
   const meaningStatus = sample ? 'project-authored' : expanded.meaning_status;
 
+  const rawCue = enrichment?.memoryCue?.trim() || sample?.hint?.trim() || '';
+  const memoryCue = /视觉类别：|第一轮记忆图标/.test(rawCue) ? '' : rawCue;
+  const col = open?.col?.length ? open.col : (enrichment?.col ?? []);
+  const fam = open?.fam?.length ? open.fam : (enrichment?.fam ?? []);
+  const syn = open?.syn?.length ? open.syn : (enrichment?.syn ?? []);
+  const ant = open?.ant?.length ? open.ant : (enrichment?.ant ?? []);
+  const note = enrichment?.note?.trim() || open?.note?.trim() || '';
+
   return {
     id: source.id,
-    word: source.headword,
-    pos: source.pos,
+    word: headword,
+    pos,
     senses,
-    ipaUk: source.ipa_uk ?? '',
-    ipaUs: source.ipa_us ?? '',
+    ...(sensePos ? { sensePos } : {}),
+    ipaUk,
+    ipaUs,
     section: source.section,
     unit: source.unit,
     bookOrder: source.book_order,
     topicIndex,
     cefr,
-    // Only the curated 100-word sample has user-facing memory cues.
-    // Full-corpus generated cues are not independently reviewed; do not surface them as facts.
-    memoryCue: sample?.hint ?? '',
+    memoryCue,
     meaningStatus,
     visualStatus,
     sampleSeq,
     imageUrl,
+    ...(localImageUrl ? { localImageUrl } : {}),
     audioUk,
     audioUs,
+    ...(localAudioUk ? { localAudioUk } : {}),
+    ...(localAudioUs ? { localAudioUs } : {}),
     audioEx,
     audioEx2,
     examples,
-    col: open?.col ?? [],
-    fam: open?.fam ?? [],
-    syn: open?.syn ?? [],
-    ant: open?.ant ?? [],
-    note: open?.note ?? '',
+    col,
+    fam,
+    syn,
+    ant,
+    note,
   };
 });
 
 const sampleIds = new Set(sampleCatalog.words.map((word) => word.id));
 const approvedImages = words.filter((word) => word.visualStatus === 'approved').length;
+const localGeneratedApproved = words.filter((word) => Boolean(word.localImageUrl)).length;
 const sampleImages = words.filter((word) => word.visualStatus === 'sample').length;
 const meaningCounts = Object.fromEntries(
   [...new Set(words.map((word) => word.meaningStatus))].map((status) => [
@@ -172,11 +378,13 @@ const stats = {
   sampleWords: sampleIds.size,
   sampleImages,
   githubImagesApproved: approvedImages,
+  localGeneratedApproved,
   githubImagesPending: words.filter((word) => word.visualStatus === 'pending').length,
   githubImagesHold: words.filter((word) => word.visualStatus === 'hold').length,
   githubImagesUnmatched: words.filter((word) => word.visualStatus === 'unmatched').length,
   wordsWithUkAudio: words.filter((word) => word.sampleSeq || word.audioUk).length,
   wordsWithUsAudio: words.filter((word) => word.sampleSeq || word.audioUs).length,
+  wordsWithLocalAudioFallback: words.filter((word) => word.localAudioUk || word.localAudioUs).length,
   meaningStatus: meaningCounts,
   missingUkIpa: words.filter((word) => !word.ipaUk).length,
   missingUsIpa: words.filter((word) => !word.ipaUs).length,
@@ -187,13 +395,14 @@ assert(words.length === 6529, 'Full catalogue count is not 6,529');
 assert(stats.sampleWords === 100, 'The existing sample mapping is incomplete');
 assert(words.every((word) => word.bookOrder >= 1 && word.bookOrder <= 6529), 'Invalid book order');
 assert(words.every((word) => word.senses.length > 0), 'At least one word has no meaning');
-assert(approvedImages === 636, `Expected 636 semantically approved GitHub images, got ${approvedImages}`);
+assert(words.filter((word) => word.sampleSeq).every((word) => word.audioEx === null && word.audioEx2 === null), 'Sample words must not carry mismatched Open Atlas sentence audio');
+assert(approvedImages >= 636, `Expected at least 636 semantically approved GitHub images, got ${approvedImages}`);
 
 const catalog = {
   schemaVersion: 2,
-  catalogVersion: 1,
+  catalogVersion: 2,
   id: DATASET_ID,
-  name: '2027 考研红宝书 · 完整词库',
+  name: '2027 考研英语词库 · 完整版',
   count: words.length,
   examples: words.reduce((count, word) => count + word.examples.length, 0),
   illustrated: words.filter((word) => word.sampleSeq || word.imageUrl).length,

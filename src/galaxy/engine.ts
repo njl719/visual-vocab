@@ -172,6 +172,23 @@ export class GalaxyEngine {
   private ctx2d: CanvasRenderingContext2D | null = null;
   private star?: WebGLProgram;
   private neb?: WebGLProgram;
+  private nebU?: {
+    uTime: WebGLUniformLocation | null;
+    uYaw: WebGLUniformLocation | null;
+    uAspect: WebGLUniformLocation | null;
+    uIntro: WebGLUniformLocation | null;
+    uCore: WebGLUniformLocation | null;
+    uOct: WebGLUniformLocation | null;
+  };
+  private starU?: {
+    uVP: WebGLUniformLocation | null;
+    uTime: WebGLUniformLocation | null;
+    uIntro: WebGLUniformLocation | null;
+    uScale: WebGLUniformLocation | null;
+    uHover: WebGLUniformLocation | null;
+    uMotion: WebGLUniformLocation | null;
+  };
+  private colorRgb2d?: string[];
   private vao?: WebGLVertexArrayObject;
   private stateBuf?: WebGLBuffer;
   private states: Float32Array;
@@ -218,6 +235,22 @@ export class GalaxyEngine {
     const L = this.layout;
     this.star = program(gl, STAR_VS, STAR_FS);
     this.neb = program(gl, NEBULA_VS, NEBULA_FS);
+    this.nebU = {
+      uTime: gl.getUniformLocation(this.neb, "uTime"),
+      uYaw: gl.getUniformLocation(this.neb, "uYaw"),
+      uAspect: gl.getUniformLocation(this.neb, "uAspect"),
+      uIntro: gl.getUniformLocation(this.neb, "uIntro"),
+      uCore: gl.getUniformLocation(this.neb, "uCore"),
+      uOct: gl.getUniformLocation(this.neb, "uOct"),
+    };
+    this.starU = {
+      uVP: gl.getUniformLocation(this.star, "uVP"),
+      uTime: gl.getUniformLocation(this.star, "uTime"),
+      uIntro: gl.getUniformLocation(this.star, "uIntro"),
+      uScale: gl.getUniformLocation(this.star, "uScale"),
+      uHover: gl.getUniformLocation(this.star, "uHover"),
+      uMotion: gl.getUniformLocation(this.star, "uMotion"),
+    };
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
     const attr = (name: string, data: Float32Array, size: number, usage: number = gl.STATIC_DRAW) => {
@@ -369,9 +402,10 @@ export class GalaxyEngine {
     return { x: this.screen[i * 3], y: this.screen[i * 3 + 1], depth: this.screen[i * 3 + 2] };
   }
 
-  /** Nearest star to a pointer, favouring lit stars; null if nothing is close. */
+  /** Nearest star to a pointer, favouring lit stars; -1 if nothing is close. */
   pick(px: number, py: number, radius = 16) {
     this.project();
+    const r2 = radius * radius;
     let best = -1;
     let bestScore = Infinity;
     for (let i = 0; i < this.layout.n; i++) {
@@ -379,9 +413,9 @@ export class GalaxyEngine {
       if (d <= 0) continue;
       const dx = this.screen[i * 3] - px;
       const dy = this.screen[i * 3 + 1] - py;
-      const dist = Math.hypot(dx, dy);
-      if (dist > radius) continue;
-      const score = dist - this.states[i] * 4;
+      const dist2 = dx * dx + dy * dy;
+      if (dist2 > r2) continue;
+      const score = Math.sqrt(dist2) - this.states[i] * 4;
       if (score < bestScore) {
         bestScore = score;
         best = i;
@@ -414,27 +448,29 @@ export class GalaxyEngine {
 
   private drawGL(t: number, intro: number) {
     const gl = this.gl!;
+    const nu = this.nebU!;
+    const su = this.starU!;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.disable(gl.BLEND);
     gl.useProgram(this.neb!);
     const core = this.toScreen(0, 0, 0);
-    gl.uniform1f(gl.getUniformLocation(this.neb!, "uTime"), this.opts.reducedMotion ? 0 : t);
-    gl.uniform1f(gl.getUniformLocation(this.neb!, "uYaw"), this.cam.yaw);
-    gl.uniform1f(gl.getUniformLocation(this.neb!, "uAspect"), this.w / this.h);
-    gl.uniform1f(gl.getUniformLocation(this.neb!, "uIntro"), intro);
-    gl.uniform2f(gl.getUniformLocation(this.neb!, "uCore"), core ? core.x / this.w : 0.5, core ? 1 - core.y / this.h : 0.5);
-    gl.uniform1i(gl.getUniformLocation(this.neb!, "uOct"), this.opts.quality === "low" ? 3 : 5);
+    gl.uniform1f(nu.uTime, this.opts.reducedMotion ? 0 : t);
+    gl.uniform1f(nu.uYaw, this.cam.yaw);
+    gl.uniform1f(nu.uAspect, this.w / this.h);
+    gl.uniform1f(nu.uIntro, intro);
+    gl.uniform2f(nu.uCore, core ? core.x / this.w : 0.5, core ? 1 - core.y / this.h : 0.5);
+    gl.uniform1i(nu.uOct, this.opts.quality === "low" ? 3 : 5);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     gl.useProgram(this.star!);
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.star!, "uVP"), false, this.vp);
-    gl.uniform1f(gl.getUniformLocation(this.star!, "uTime"), t);
-    gl.uniform1f(gl.getUniformLocation(this.star!, "uIntro"), intro);
-    gl.uniform1f(gl.getUniformLocation(this.star!, "uScale"), this.dpr * Math.min(this.w, this.h) / 520);
-    gl.uniform1f(gl.getUniformLocation(this.star!, "uHover"), this.hover);
-    gl.uniform1f(gl.getUniformLocation(this.star!, "uMotion"), this.opts.reducedMotion ? 0 : 1);
+    gl.uniformMatrix4fv(su.uVP, false, this.vp);
+    gl.uniform1f(su.uTime, t);
+    gl.uniform1f(su.uIntro, intro);
+    gl.uniform1f(su.uScale, (this.dpr * Math.min(this.w, this.h)) / 520);
+    gl.uniform1f(su.uHover, this.hover);
+    gl.uniform1f(su.uMotion, this.opts.reducedMotion ? 0 : 1);
     gl.bindVertexArray(this.vao!);
     gl.drawArrays(gl.POINTS, 0, this.layout.n);
     gl.bindVertexArray(null);
@@ -444,6 +480,13 @@ export class GalaxyEngine {
   private draw2D(t: number, intro: number) {
     const g = this.ctx2d;
     if (!g) return;
+    if (!this.colorRgb2d) {
+      const c = this.layout.colors;
+      this.colorRgb2d = Array.from(
+        { length: this.layout.n },
+        (_, i) => `rgb(${(c[i * 3] * 255) | 0},${(c[i * 3 + 1] * 255) | 0},${(c[i * 3 + 2] * 255) | 0})`,
+      );
+    }
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const bg = g.createRadialGradient(this.w / 2, this.h / 2, 0, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.7);
     bg.addColorStop(0, "#1b1d38");
@@ -452,16 +495,18 @@ export class GalaxyEngine {
     g.fillRect(0, 0, this.w, this.h);
     this.project();
     g.globalCompositeOperation = "lighter";
-    const c = this.layout.colors;
+    const scale = Math.min(this.w, this.h) / 520;
     for (let i = 0; i < this.layout.n; i++) {
       const d = this.screen[i * 3 + 2];
       if (d <= 0) continue;
       const st = this.states[i];
-      const size = (st > 2.5 ? 7 : st > 1.5 ? 5 : st > 0.5 ? 3.5 : 1.3) * (i === this.hover ? 2 : 1) * Math.min(this.w, this.h) / 520 / d;
+      const size = ((st > 2.5 ? 7 : st > 1.5 ? 5 : st > 0.5 ? 3.5 : 1.3) * (i === this.hover ? 2 : 1) * scale) / d;
       const a = (st > 0.5 ? 0.9 : 0.3 * (0.7 + 0.3 * Math.sin(t + i))) * intro;
-      g.fillStyle = `rgba(${(c[i * 3] * 255) | 0},${(c[i * 3 + 1] * 255) | 0},${(c[i * 3 + 2] * 255) | 0},${a})`;
+      g.globalAlpha = a;
+      g.fillStyle = this.colorRgb2d[i];
       g.fillRect(this.screen[i * 3] - size / 2, this.screen[i * 3 + 1] - size / 2, Math.max(1, size), Math.max(1, size));
     }
+    g.globalAlpha = 1;
     g.globalCompositeOperation = "source-over";
   }
 }

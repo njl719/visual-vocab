@@ -1,11 +1,22 @@
-const CACHE_NAME = "vv-3-shell";
-const CORE_PATHS = [
-  "index.html",
-  "manifest.webmanifest",
-  "favicon.svg",
-  "redbook/catalog.json",
-  "resources/vocab-media.zip",
-];
+import { IS_PUBLIC_FULL_SITE } from "../config";
+
+const CACHE_NAME = "vv-6-shell";
+const READY_TIMEOUT_MS = 2000;
+const CORE_PATHS = IS_PUBLIC_FULL_SITE
+  ? [
+      "index.html",
+      "manifest.webmanifest",
+      "favicon.svg",
+      "public-catalog/manifest.json",
+      "resources/vocab-media.zip",
+    ]
+  : [
+      "index.html",
+      "manifest.webmanifest",
+      "favicon.svg",
+      "redbook/catalog.json",
+      "resources/vocab-media.zip",
+    ];
 
 export interface OfflineCacheStatus {
   supported: boolean;
@@ -38,7 +49,7 @@ function loadedAssetUrls(): string[] {
     .map((url) => url.href);
 }
 
-/** Register and wait for the offline worker before the catalog/media pack is loaded. */
+/** Register the offline worker with bounded readiness wait so slow networks never stall boot. */
 export function ensureOfflineWorker(): Promise<boolean> {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) {
     return Promise.resolve(false);
@@ -49,7 +60,11 @@ export function ensureOfflineWorker(): Promise<boolean> {
         await navigator.serviceWorker.register(import.meta.env.BASE_URL + "sw.js", {
           updateViaCache: "none",
         });
-        await navigator.serviceWorker.ready;
+        const ready = await Promise.race([
+          navigator.serviceWorker.ready.then(() => true),
+          new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), READY_TIMEOUT_MS)),
+        ]);
+        if (!ready) return !!navigator.serviceWorker.controller;
         if (navigator.serviceWorker.controller) return true;
 
         return await new Promise<boolean>((resolve) => {
@@ -62,7 +77,7 @@ export function ensureOfflineWorker(): Promise<boolean> {
           const onChange = () => finish(true);
           timer = window.setTimeout(
             () => finish(!!navigator.serviceWorker.controller),
-            5000,
+            READY_TIMEOUT_MS,
           );
           navigator.serviceWorker.addEventListener("controllerchange", onChange, {
             once: true,

@@ -1,21 +1,18 @@
 # START HERE · 词光 Visual Vocab 项目入口
 
-更新时间：2026-11-14（+08）
+更新时间：2026-12-07（+08）
 
 ## 一句话状态
 
-词光是一套面向考研英语学习的视觉词汇应用：游客体验 100 词；通过登录和既有名额检查后，线上受保护接口可加载完整 6,529 词。项目保留 Word Atlas 开放数据与学习基础，但 Redbook 原始 APKG、完整派生词库和私有生成资产不进入 Git。
+词光是一套面向 2027 考研英语学习的视觉词汇应用，已通过 GitHub Pages（<https://njl719.github.io/visual-vocab/>）免登录公开开放全部 **6,529 词**、**6,529 张记忆插图**、**6,529 词英美发音**与 **13,058 条双语例句**，并同步发布签名 Android TWA APK `v1.1.0`。`main` 源码分支保持干净（不含 `.local/`、`public/redbook/`、登录凭据或签名密钥）。
 
 ## 当前可信状态
 
-- **本机项目**：`C:\Users\南金林\Desktop\Visual Vocab`，机器 `LAPTOP-SD9M89R4`，分支 `visual-vocab`。
-- **GitHub**：目标为 `njl719/visual-vocab` 私有仓库；发布前必须保留 `upstream=https://github.com/designfuchen/word-atlas.git`，只向新建的 `origin` 推送。
-- **线上应用**：<https://app-khmhom.v2.appdeploy.ai/>；当前记录快照 `v10 / 1794311245129`。
-- **词库访问**：游客为 100 词样板；登录后先通过现有 30 个账号名额门槛，再从受保护接口按 250 词/块、27 块加载 6,529 词。未登录或无名额时回退到样板。
-- **用户验收**：2026-11-10 用户截图确认登录首页显示 6,529 词。跨设备同步的完整双设备验收仍未完成。
-- **Android APK**：`public/resources/VisualVocab-1.0.0.apk`；包名 `com.njl.visualvocab`；版本 `1.0.0`；SHA-256 `486b6fb48efdcee699a9e3cc1f3f03bdc45b7d75b0ad37c94018391746403459`。签名、对齐及线上下载回读已验证；真机安装尚未验证。
-- **内容权利**：Redbook/APKG 衍生内容没有覆盖再分发的书面许可。不得上传完整词库、扩大账号分发或邀请新账号。
-- **图片状态**：100 张样板图 + 636 张通过语义审核的 GitHub 图片，共 736 张当前可用；其他待审、HOLD 或未匹配候选不得算作正式资源。
+- **本机项目**：`C:\Users\南金林\Desktop\Visual Vocab`，机器 `LAPTOP-SD9M89R4`，分支 `visual-vocab` / `main`。
+- **GitHub 公开仓库**：`njl719/visual-vocab`（Public，仅向 `origin` 推送，保留 `upstream=https://github.com/designfuchen/word-atlas.git` 绝不推送）。
+- **公开在线网站**：<https://njl719.github.io/visual-vocab/>（由 `scripts/build_public_site.mjs` 构建并托管于 `gh-pages` 分支，全量 6,529 词免登录即开即用，配合 `njl719/njl719.github.io` 提供根目录 `/.well-known/assetlinks.json`）。
+- **Android APK**：`public/resources/VisualVocab-1.1.0.apk`；包名 `com.njl.visualvocab`；版本 `1.1.0` (`versionCode 2`)；SHA-256 `2803035861a6d2175e788b409925a4c5d3304d7f5abcc50b6d54cc005d7091d6`；签名指纹 `A2:77:4A:4B:95:FC:...` 与旧版 `1.0.0` 一致，支持无缝覆盖安装。
+- **全量词库与工程状态**：`6,529/6,529` 词 100% 配图、`6,529/6,529` 词 100% 英美发音、`13,058` 双语例句（`0` 高亮漏配）、`6,529/6,529` 词 100% 深度词条补全（`col`/`memoryCue`/`note` 全覆盖 + `fam`/`syn`/`ant` + 280 组易混词对比）、免拼写刷词模式、静音模式、考研倒计时配速与 4 层图片缓存；`npm.cmd test` **101/101 PASS**，`npm.cmd run check:semantic-spec -- --strict-local` **8/8 PASS（0 违例）**。权威规范见 [语义工程规范 v2.2](docs/SEMANTIC_ENGINEERING_SPEC.md)（历史基线仍保存在 `docs/handoffs/01-95*`）。
 
 ## 每次接续先读
 
@@ -44,6 +41,7 @@ npm.cmd ci
 npm.cmd test
 npm.cmd run build
 npm.cmd run check:atlas
+npm.cmd run check:semantic-spec
 ```
 
 ### Redbook 本机学习预览
@@ -91,11 +89,12 @@ python -m unittest discover -s tests -v
 - Word Atlas 开放内容授权和署名要求见 [CONTENT_LICENSE.md](CONTENT_LICENSE.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - Redbook APKG、完整派生词库、源例句/音频和私有图像资产不在 GitHub 发布范围内。
 - 不提交 `appdeploy.auth-login.json`、`.env`、`.local/`、`output/`、签名密钥或任何令牌。
-- GitHub Pages workflow 当前不存在；完整线上应用依赖 AppDeploy 受保护 API，不能把静态 `dist/` 构建等同于完整生产部署。
+- 公开站静态构建通过 `npm.cmd run build:public-site` 生成到 `.local/public-site-dist/`，并发布到独立的 `gh-pages` 分支。
 
 ## 相关文档
 
 - [项目总览](docs/PROJECT_OVERVIEW.md)
+- [语义工程规范 v2.2](docs/SEMANTIC_ENGINEERING_SPEC.md)
 - [部署说明](docs/deployment.md)
 - [学习模型](docs/learning-model.md)
 - [词库格式](docs/dataset.md)

@@ -1,11 +1,14 @@
-import { Bookmark, BookmarkCheck, Lightbulb, Share2 } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronDown, ChevronUp, Lightbulb, Play, Share2, Square } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { Entry, WordRef } from "../atlas/types";
 import { useAtlas } from "../atlas/context";
-import { splitHighlight, splitPair } from "../lib/text";
+import { playSequence, stopAudio } from "../lib/audio";
+import { buildImageFallbackUrl } from "../lib/media";
+import { normalize, splitHighlight, splitPair } from "../lib/text";
 import { formatInterval, isMastered } from "../store/srs";
 import { toggleBookmark, useStore } from "../store/store";
 import { Illustration } from "./Illustration";
-import { Speak } from "./Speak";
+import { Speak, usePlaybackState } from "./Speak";
 import { shareWord } from "./share";
 import { openWord } from "../lib/router";
 
@@ -21,27 +24,30 @@ export function Highlight({ text, word }: { text: string; word: string }) {
   );
 }
 
-export function Pronounce({ entry, refw }: { entry: Entry; refw: WordRef | Entry }) {
+export function Pronounce({ entry, refw, showSlow = false }: { entry: Entry; refw: WordRef | Entry; showSlow?: boolean }) {
   const atlas = useAtlas();
   const accent = useStore((s) => s.settings.accent);
-  const both = entry.uk && entry.us && entry.uk !== entry.us;
-  const items: ["uk" | "us", string, string][] = both
-    ? [["uk", "英", entry.uk], ["us", "美", entry.us]]
-    : [[accent, accent === "uk" ? "英" : "美", entry.uk || entry.us]];
-  if (!both && items[0][2] === "") return null;
+  const items: ["uk" | "us", string, string][] = [
+    ["uk", "英", entry.uk || entry.us],
+    ["us", "美", entry.us || entry.uk],
+  ];
+  const ordered = accent === "us" ? [...items].reverse() : items;
   return (
     <div className="pron">
-      {(accent === "us" ? [...items].reverse() : items).map(([acc, label, ipa]) => (
+      {ordered.map(([acc, label, ipa], idx) => (
         <Speak
           key={acc}
           url={atlas.audio(refw, acc)}
+          fallbackUrls={[atlas.audio(refw, acc === "uk" ? "us" : "uk")]}
           text={entry.w}
           accent={acc}
           size="sm"
+          showSlow={showSlow && idx === 0}
+          kbd={idx === 0 ? "R" : undefined}
           label={
             <>
               <em>{label}</em>
-              <span className="ipa">{ipa}</span>
+              {ipa ? <span className="ipa">{ipa}</span> : null}
             </>
           }
         />
@@ -50,35 +56,85 @@ export function Pronounce({ entry, refw }: { entry: Entry; refw: WordRef | Entry
   );
 }
 
+const COLLAPSED_SENSES_LIMIT = 4;
+
 export function EntryView({ entry, mode = "detail", eager = true }: { entry: Entry; mode?: "detail" | "intro" | "reveal"; eager?: boolean }) {
   const atlas = useAtlas();
   const ref = atlas.byId.get(entry.id);
+  const [sensesExpanded, setSensesExpanded] = useState(false);
+  useEffect(() => {
+    setSensesExpanded(false);
+  }, [entry.id]);
   const card = useStore((s) => s.progress.cards[entry.id]);
   const saved = useStore((s) => s.progress.bookmarks.includes(entry.id));
   const accent = useStore((s) => s.settings.accent);
+  const speechRate = useStore((s) => s.settings.speechRate);
+  const playback = usePlaybackState();
   const topicIdx = atlas.topics.findIndex((t) => t[0] === entry.topic);
   const topic = atlas.topics[topicIdx];
   const exUrls = [atlas.audio(entry, "ex"), atlas.audio(entry, "ex2")];
-  const famLinks = entry.fam.map((f) => {
-    const w = f.replace(/\s*\(.*\)\s*$/, "").trim().toLowerCase();
-    const hit = atlas.words.find((x) => x.word.toLowerCase() === w);
-    return { label: f, id: hit?.id };
-  });
+  const seqId = `entry-seq:${entry.id}`;
+  const seqActive = playback.playing && playback.id === seqId;
+  const playWordAndExample = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (seqActive) {
+      stopAudio();
+      return;
+    }
+    if (!entry.ex.length) return;
+    const altAccent = accent === "uk" ? "us" : "uk";
+    void playSequence(
+      [
+        {
+          url: atlas.audio(ref ?? entry, accent),
+          fallbackUrls: [atlas.audio(ref ?? entry, altAccent)],
+          text: entry.w,
+          accent,
+          kind: "word",
+        },
+        {
+          url: exUrls[0] ?? null,
+          text: entry.ex[0].en,
+          accent,
+          kind: "example",
+        },
+      ],
+      { id: seqId, accent, rate: speechRate, slow: e.shiftKey, gapMs: 360 },
+    );
+  };
+  const resolveLinks = (list: string[]) =>
+    list.map((label) => {
+      const w = label.replace(/\s*\(.*\)\s*$/, "").trim().toLowerCase();
+      const hit = atlas.byWord?.get(w) ?? atlas.byWord?.get(normalize(w));
+      return { label, id: hit?.id };
+    });
+  const famLinks = resolveLinks(entry.fam);
+  const synLinks = resolveLinks(entry.syn);
+  const antLinks = resolveLinks(entry.ant);
+  const hasManySenses = entry.senses.length > COLLAPSED_SENSES_LIMIT;
+  const visibleSenses = hasManySenses && !sensesExpanded ? entry.senses.slice(0, COLLAPSED_SENSES_LIMIT) : entry.senses;
   const status = card ? (isMastered(card) ? "已掌握" : "学习中") : null;
 
   return (
     <article className={`entry entry-${mode}`}>
       <div className="entry-art">
-        <Illustration src={atlas.img(entry)} word={entry.w} topic={topicIdx} eager={eager} alt={`${entry.w} 插画`} />
+        <Illustration
+          src={atlas.img(entry)}
+          fallbackSrc={buildImageFallbackUrl(atlas.img(entry))}
+          word={entry.w}
+          topic={topicIdx}
+          eager={eager}
+          alt={`${entry.w} 插画`}
+          pos={entry.senses[0]?.pos}
+          meaning={entry.senses[0]?.zh}
+          zoomable
+        />
       </div>
       <div className="entry-body">
         <header className="entry-head">
           <div className="entry-tags">
             <span className={`chip chip-level lv-${entry.cefr}`}>{entry.cefr}</span>
             {topic && <span className="chip">{topic[1]}</span>}
-            {entry.visualStatus === "pending" && <span className="chip">配图待复核</span>}
-            {entry.visualStatus === "hold" && <span className="chip">配图待替换</span>}
-            {entry.visualStatus === "unmatched" && <span className="chip">待寻找配图</span>}
             {status && <span className={`chip chip-status ${status === "已掌握" ? "is-done" : ""}`}>{status}</span>}
           </div>
           {mode === "detail" && (
@@ -103,10 +159,25 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
         <h2 className="headword" lang="en">
           {entry.w}
         </h2>
-        <Pronounce entry={entry} refw={ref ?? entry} />
+        <div className="pron-bar">
+          <Pronounce entry={entry} refw={ref ?? entry} showSlow />
+          {entry.ex.length > 0 && (
+            <button
+              type="button"
+              className={`seq-btn ${seqActive ? "is-on" : ""}`}
+              onClick={playWordAndExample}
+              aria-pressed={seqActive}
+              aria-label={seqActive ? "停止连读" : "连读单词和例句"}
+              title={seqActive ? "点击停止连读" : "连读单词和例句（E，Shift+点击慢速）"}
+            >
+              {seqActive ? <Square size={12} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+              <span>{seqActive ? (playback.stepIndex === 0 ? "单词中…" : "例句中…") : "连读"}</span>
+            </button>
+          )}
+        </div>
 
         <ol className="senses">
-          {entry.senses.map((s, i) => (
+          {visibleSenses.map((s, i) => (
             <li key={i}>
               <span className="pos">{s.pos}</span>
               <span className="zh">{s.zh}</span>
@@ -118,17 +189,35 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
             </li>
           ))}
         </ol>
+        {hasManySenses && (
+          <button
+            type="button"
+            className="senses-toggle"
+            onClick={() => setSensesExpanded((v) => !v)}
+            aria-expanded={sensesExpanded}
+          >
+            {sensesExpanded ? (
+              <>
+                <ChevronUp size={15} /> 收起多余释义
+              </>
+            ) : (
+              <>
+                <ChevronDown size={15} /> 展开全部 {entry.senses.length} 条释义
+              </>
+            )}
+          </button>
+        )}
 
         {entry.ex.length > 0 && (
           <section className="block">
             <h3 className="eyebrow">例句</h3>
             <ul className="examples">
               {entry.ex.map((x, i) => (
-                <li key={i}>
+                <li key={i} className={seqActive && i === 0 && playback.stepIndex === 1 ? "is-speaking" : ""}>
                   {entry.ex.length > 1 && <span className={`ex-tag ${i ? "is-ielts" : ""}`}>{i ? "考试语境" : "日常"}</span>}
                   <p className="ex-en" lang="en">
                     <Highlight text={x.en} word={entry.w} />
-                    <Speak url={exUrls[i] ?? null} text={x.en} accent={i === 1 && exUrls[1] ? "us" : accent} size="sm" className="ex-speak" />
+                    <Speak url={exUrls[i] ?? null} text={x.en} accent={i === 1 && exUrls[1] ? "us" : accent} size="sm" showSlow className="ex-speak" />
                   </p>
                   <p className="ex-zh">{x.zh}</p>
                 </li>
@@ -145,8 +234,11 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
                 const { en, zh } = splitPair(c);
                 return (
                   <li key={c}>
-                    <span lang="en">{en}</span>
-                    {zh && <small>{zh}</small>}
+                    <div className="col-copy">
+                      <span lang="en">{en}</span>
+                      {zh && <small>{zh}</small>}
+                    </div>
+                    <Speak url={null} text={en} accent={accent} size="sm" className="col-speak" />
                   </li>
                 );
               })}
@@ -154,7 +246,7 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
           </section>
         )}
 
-        {(famLinks.length > 0 || entry.syn.length > 0 || entry.ant.length > 0) && (
+        {(famLinks.length > 0 || synLinks.length > 0 || antLinks.length > 0) && (
           <section className="block relations">
             {famLinks.length > 0 && (
               <div>
@@ -172,16 +264,36 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
                 </p>
               </div>
             )}
-            {entry.syn.length > 0 && (
+            {synLinks.length > 0 && (
               <div>
                 <h3 className="eyebrow">近义</h3>
-                <p>{entry.syn.map((s) => <span key={s}>{s}</span>)}</p>
+                <p>
+                  {synLinks.map((s) =>
+                    s.id && mode === "detail" ? (
+                      <button key={s.label} className="link" onClick={() => openWord(s.id!)}>
+                        {s.label}
+                      </button>
+                    ) : (
+                      <span key={s.label}>{s.label}</span>
+                    ),
+                  )}
+                </p>
               </div>
             )}
-            {entry.ant.length > 0 && (
+            {antLinks.length > 0 && (
               <div>
                 <h3 className="eyebrow">反义</h3>
-                <p>{entry.ant.map((s) => <span key={s}>{s}</span>)}</p>
+                <p>
+                  {antLinks.map((s) =>
+                    s.id && mode === "detail" ? (
+                      <button key={s.label} className="link" onClick={() => openWord(s.id!)}>
+                        {s.label}
+                      </button>
+                    ) : (
+                      <span key={s.label}>{s.label}</span>
+                    ),
+                  )}
+                </p>
               </div>
             )}
           </section>

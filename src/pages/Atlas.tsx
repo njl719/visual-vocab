@@ -1,9 +1,9 @@
-import { Grid3x3, List, Search, Sparkles, X } from "lucide-react";
+import { Grid3x3, List, RotateCcw, Search, Sparkles, X } from "lucide-react";
 import { Galaxy } from "../galaxy/Galaxy";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
-import { mediaUrl } from "../lib/media";
-import type { WordRef } from "../atlas/types";
+import { buildImageFallbackUrl, mediaUrl, prefetchImagesBounded } from "../lib/media";
+import { MEDIA, type WordRef } from "../atlas/types";
 import { morphFrom } from "../lib/motion";
 import { go, openWord, type Route } from "../lib/router";
 import { isMastered } from "../store/srs";
@@ -19,6 +19,13 @@ const STATUS: [Status, string][] = [
   ["learning", "学习中"],
   ["mastered", "已掌握"],
   ["saved", "收藏"],
+];
+
+type MediaFilter = "all" | "illustrated" | "unillustrated";
+const MEDIA_FILTERS: [MediaFilter, string][] = [
+  ["all", "全部配图"],
+  ["illustrated", "有插图"],
+  ["unillustrated", "待配图"],
 ];
 
 type View = "grid" | "list" | "galaxy";
@@ -41,15 +48,19 @@ export function AtlasPage({
   const bookmarks = useStore((s) => s.progress.bookmarks);
   const [q, setQ] = useState(route.q ?? "");
   const [status, setStatus] = useState<Status>("all");
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [view, setViewState] = useState<View>(() =>
     route.view === "galaxy" || route.view === "list" || route.view === "grid"
       ? route.view
       : readView(),
   );
-  // Follow the URL when a link switches views while this page is already open.
+  // Follow the URL when a link switches views or query while this page is already open.
   useEffect(() => {
     if (route.view === "grid" || route.view === "list" || route.view === "galaxy") setViewState(route.view);
   }, [route.view]);
+  useEffect(() => {
+    setQ(route.q ?? "");
+  }, [route.q]);
   const setView = (v: View) => {
     setViewState(v);
     go(
@@ -74,6 +85,30 @@ export function AtlasPage({
     }
   }, [view]);
 
+  const sections = useMemo(() => {
+    if (atlas.topics.length === 0 || atlas.topics.length > 6) return [];
+    const rows = atlas.topics.map(([key, name]) => ({
+      key,
+      name,
+      total: 0,
+      illustrated: 0,
+      learned: 0,
+      mastered: 0,
+    }));
+    for (const w of atlas.words) {
+      const s = rows[w.topic];
+      if (!s) continue;
+      s.total++;
+      if (w.media & MEDIA.img) s.illustrated++;
+      const c = cards[w.id];
+      if (c) {
+        s.learned++;
+        if (isMastered(c)) s.mastered++;
+      }
+    }
+    return rows;
+  }, [atlas, cards]);
+
   const list = useMemo(() => {
     const saved = new Set(bookmarks);
     const ti = topic ? atlas.topics.findIndex((t) => t[0] === topic) : -1;
@@ -82,6 +117,8 @@ export function AtlasPage({
     return base.filter((w) => {
       if (ti >= 0 && w.topic !== ti) return false;
       if (li >= 0 && w.cefr !== li) return false;
+      if (mediaFilter === "illustrated" && !(w.media & MEDIA.img)) return false;
+      if (mediaFilter === "unillustrated" && w.media & MEDIA.img) return false;
       const c = cards[w.id];
       if (status === "new") return !c;
       if (status === "learning") return !!c && !isMastered(c);
@@ -89,10 +126,18 @@ export function AtlasPage({
       if (status === "saved") return saved.has(w.id);
       return true;
     });
-  }, [atlas, q, topic, level, status, cards, bookmarks]);
+  }, [atlas, q, topic, level, status, mediaFilter, cards, bookmarks]);
 
   const setFilter = (patch: Partial<Extract<Route, { page: "atlas" }>>) =>
     go({ page: "atlas", topic, level, view: route.view, ...patch }, null, true);
+
+  const hasFilters = Boolean(q.trim() || topic || level || status !== "all" || mediaFilter !== "all");
+  const resetFilters = () => {
+    setQ("");
+    setStatus("all");
+    setMediaFilter("all");
+    go({ page: "atlas", view: route.view }, null, true);
+  };
 
   return (
     <div className={`page atlas ${view === "galaxy" ? "is-galaxy" : ""}`}>
@@ -100,12 +145,12 @@ export function AtlasPage({
         <div>
           <p className="eyebrow">图鉴 · {atlas.count.toLocaleString()} 词</p>
           <h1 className="display">
-            按红宝书顺序，
+            按词库顺序，
             <br className="br-sm" />
             找到每个词。
           </h1>
           <p className="lede">
-            {atlas.examples.toLocaleString()} 条例句 · {atlas.illustrated.toLocaleString()} 个可用插图 · 英美音标与发音 · 按 {atlas.topics.length} 个红宝书类别整理
+            {atlas.examples.toLocaleString()} 条例句 · {atlas.illustrated.toLocaleString()} 个可用插图 · 英美音标与发音 · 按 {atlas.topics.length} 大分册整理
           </p>
         </div>
         <label className="search">
@@ -132,6 +177,40 @@ export function AtlasPage({
       <div className="filters">
         {view !== "galaxy" && (
           <>
+            {sections.length > 0 && (
+              <div className="section-strip" role="group" aria-label="分册配图与学习进度">
+                {sections.map((s) => {
+                  const active = topic === s.key;
+                  const illoPct = s.total ? Math.round((s.illustrated / s.total) * 100) : 0;
+                  const learnPct = s.total ? Math.round((s.learned / s.total) * 100) : 0;
+                  return (
+                    <button
+                      key={s.key}
+                      type="button"
+                      className={`section-card ${active ? "is-on" : ""}`}
+                      onClick={() => setFilter({ topic: active ? undefined : s.key })}
+                      aria-pressed={active}
+                    >
+                      <div className="section-card-head">
+                        <b>{s.name}</b>
+                        <small>{s.total.toLocaleString()} 词</small>
+                      </div>
+                      <div className="section-bar" aria-hidden="true">
+                        <span className="section-bar-illo" style={{ width: `${illoPct}%` }} />
+                        {learnPct > 0 && <span className="section-bar-learn" style={{ width: `${learnPct}%` }} />}
+                      </div>
+                      <div className="section-card-meta">
+                        <span>插图 {s.illustrated.toLocaleString()}（{illoPct}%）</span>
+                        <span>
+                          已学 {s.learned.toLocaleString()}
+                          {s.mastered > 0 ? ` · 掌握 ${s.mastered}` : ""}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="chips chips-scroll" role="group" aria-label="难度">
               <button
                 className={`chip-btn ${!level ? "is-on" : ""}`}
@@ -151,47 +230,68 @@ export function AtlasPage({
                 </button>
               ))}
             </div>
-            <div className="chips chips-scroll" role="group" aria-label="主题">
-              <button
-                className={`chip-btn ${!topic ? "is-on" : ""}`}
-                onClick={() => setFilter({ topic: undefined })}
-              >
-                所有主题
-              </button>
-              {atlas.topics.map(([k, name]) => (
+            {sections.length === 0 && (
+              <div className="chips chips-scroll" role="group" aria-label="主题">
                 <button
-                  key={k}
-                  className={`chip-btn ${topic === k ? "is-on" : ""}`}
-                  onClick={() =>
-                    setFilter({ topic: topic === k ? undefined : k })
-                  }
+                  className={`chip-btn ${!topic ? "is-on" : ""}`}
+                  onClick={() => setFilter({ topic: undefined })}
                 >
-                  {name}
+                  所有主题
                 </button>
-              ))}
-            </div>
+                {atlas.topics.map(([k, name]) => (
+                  <button
+                    key={k}
+                    className={`chip-btn ${topic === k ? "is-on" : ""}`}
+                    onClick={() =>
+                      setFilter({ topic: topic === k ? undefined : k })
+                    }
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
         <div className="filters-row">
           {view !== "galaxy" && (
-            <div className="segmented" role="group" aria-label="学习状态">
-              {STATUS.map(([k, label]) => (
-                <button
-                  key={k}
-                  className={status === k ? "is-on" : ""}
-                  onClick={() => setStatus(k)}
-                  aria-pressed={status === k}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="segmented" role="group" aria-label="学习状态">
+                {STATUS.map(([k, label]) => (
+                  <button
+                    key={k}
+                    className={status === k ? "is-on" : ""}
+                    onClick={() => setStatus(k)}
+                    aria-pressed={status === k}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="segmented" role="group" aria-label="插图筛选">
+                {MEDIA_FILTERS.map(([k, label]) => (
+                  <button
+                    key={k}
+                    className={mediaFilter === k ? "is-on" : ""}
+                    onClick={() => setMediaFilter(k)}
+                    aria-pressed={mediaFilter === k}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
           <span className="result-count">
             {view === "galaxy"
               ? "搜索一个词，星图会带你飞过去"
               : `${list.length.toLocaleString()} 个结果`}
           </span>
+          {view !== "galaxy" && hasFilters && (
+            <button type="button" className="link filters-reset" onClick={resetFilters}>
+              <RotateCcw size={13} /> 重置筛选
+            </button>
+          )}
           <div
             className="segmented segmented-icons"
             role="group"
@@ -231,6 +331,11 @@ export function AtlasPage({
         <div className="empty">
           <img src={mediaUrl("brand/empty.webp") ?? undefined} alt="" />
           <p>这片星域还没有词。换个筛选条件试试。</p>
+          {hasFilters && (
+            <button type="button" className="btn btn-ghost" onClick={resetFilters}>
+              <RotateCcw size={16} /> 重置所有筛选
+            </button>
+          )}
         </div>
       ) : view === "grid" ? (
         <VirtualGrid items={list} cards={cards} />
@@ -298,6 +403,8 @@ function VirtualGrid({
   cards: Record<string, { s: number; st: number }>;
 }) {
   const atlas = useAtlas();
+  const accent = useStore((s) => s.settings.accent);
+  const altAccent = accent === "uk" ? "us" : "uk";
   const box = useRef<HTMLDivElement>(null);
   const width = useWidth(box);
   const gap = width < 560 ? 10 : 16;
@@ -309,6 +416,13 @@ function VirtualGrid({
   const rowH = cell + (width < 560 ? 62 : 74) + gap;
   const rows = Math.ceil(items.length / cols);
   const [a, b] = useWindowRange(box, rowH, rows);
+  useEffect(() => {
+    if (width <= 0) return;
+    const aheadStart = b * cols;
+    const aheadEnd = Math.min(items.length, (b + 2) * cols);
+    if (aheadStart >= aheadEnd) return;
+    prefetchImagesBounded(items.slice(aheadStart, aheadEnd).map((w) => atlas.img(w, "thumb")));
+  }, [atlas, items, b, cols, width]);
   const visible: React.ReactNode[] = [];
   if (width > 0)
     for (let r = a; r < b; r++)
@@ -322,8 +436,10 @@ function VirtualGrid({
             : "is-learning"
           : "";
         visible.push(
-          <button
+          <div
             key={w.id}
+            role="button"
+            tabIndex={0}
             className={`tile ${st}`}
             style={{
               transform: `translate(${c * (cell + gap)}px, ${r * rowH}px)`,
@@ -331,15 +447,33 @@ function VirtualGrid({
               height: rowH - gap,
             }}
             onClick={(e) => morphFrom(e.currentTarget.querySelector<HTMLElement>(".illo"), () => openWord(w.id))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                morphFrom(e.currentTarget.querySelector<HTMLElement>(".illo"), () => openWord(w.id));
+              }
+            }}
           >
-            <Illustration
-              src={atlas.img(w, "thumb")}
-              word={w.word}
-              topic={w.topic}
-            />
-            <span className="tile-no">
-              № {String(w.order + 1).padStart(4, "0")}
-            </span>
+            <div className="tile-media">
+              <Illustration
+                src={atlas.img(w, "thumb")}
+                fallbackSrc={buildImageFallbackUrl(atlas.img(w, "thumb"))}
+                word={w.word}
+                topic={w.topic}
+                eager
+              />
+              <span className="tile-no">
+                № {String(w.order + 1).padStart(4, "0")}
+              </span>
+              <Speak
+                url={atlas.audio(w, accent)}
+                fallbackUrls={[atlas.audio(w, altAccent)]}
+                text={w.word}
+                accent={accent}
+                size="sm"
+                className="tile-speak"
+              />
+            </div>
             <span className="tile-text">
               <span className="tile-word" lang="en">
                 {w.word}
@@ -349,7 +483,7 @@ function VirtualGrid({
               </span>
               <span className="tile-zh">{w.zh}</span>
             </span>
-          </button>,
+          </div>,
         );
       }
   return (
@@ -371,6 +505,10 @@ function VirtualList({
   const box = useRef<HTMLDivElement>(null);
   const rowH = 68;
   const [a, b] = useWindowRange(box, rowH, items.length, 8);
+  useEffect(() => {
+    const ahead = items.slice(b, Math.min(items.length, b + 12));
+    if (ahead.length) prefetchImagesBounded(ahead.map((w) => atlas.img(w, "thumb")));
+  }, [atlas, items, b]);
   return (
     <div ref={box} className="vlist" style={{ height: items.length * rowH }}>
       {items.slice(a, b).map((w, i) => {
@@ -387,8 +525,10 @@ function VirtualList({
           >
             <Illustration
               src={atlas.img(w, "thumb")}
+              fallbackSrc={buildImageFallbackUrl(atlas.img(w, "thumb"))}
               word={w.word}
               topic={w.topic}
+              eager
               className="row-art"
             />
             <span className="row-word" lang="en">
@@ -401,6 +541,7 @@ function VirtualList({
             />
             <Speak
               url={atlas.audio(w, accent)}
+              fallbackUrls={[atlas.audio(w, accent === "uk" ? "us" : "uk")]}
               text={w.word}
               accent={accent}
               size="sm"

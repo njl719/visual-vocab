@@ -1,9 +1,38 @@
 import { api } from "@appdeploy/client";
 import type { Atlas, AtlasSourceStats, Entry, IndexRow, WordRef } from "./types";
 import { MEDIA } from "./types";
-import { loadMediaPack, mediaUrl } from "../lib/media";
+import { IS_PUBLIC_FULL_SITE } from "../config";
+import { normalize } from "../lib/text";
+import {
+  loadMediaPack,
+  mediaUrl,
+  resolveFullCatalogAudioUrl,
+  resolveFullCatalogImageUrl,
+  resolveLocalApprovedImageUrl,
+  resolveSampleImageUrl,
+  toAtlasThumbUrl,
+} from "../lib/media";
 
-const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+export {
+  resolveFullCatalogAudioUrl,
+  resolveFullCatalogImageUrl,
+  resolveLocalApprovedImageUrl,
+  resolveSampleImageUrl,
+  toAtlasThumbUrl,
+};
+
+export function buildWordMap(words: readonly WordRef[]): Map<string, WordRef> {
+  const byWord = new Map<string, WordRef>();
+  for (const w of words) {
+    const raw = w.word.trim().toLowerCase();
+    if (raw && !byWord.has(raw)) byWord.set(raw, w);
+    const norm = normalize(w.word);
+    if (norm && !byWord.has(norm)) byWord.set(norm, w);
+  }
+  return byWord;
+}
+
+const BASE = (import.meta.env?.BASE_URL ?? "/").replace(/\/$/, "");
 const url = (p: string) => `${BASE}/atlas/${p}`;
 
 interface IndexFile {
@@ -33,6 +62,7 @@ export async function loadOpenAtlas(): Promise<Atlas> {
     order,
   }));
   const byId = new Map(words.map((w) => [w.id, w]));
+  const byWord = buildWordMap(words);
   const cache = new Map<string, Entry>();
   const pending = new Map<number, Promise<void>>();
 
@@ -65,6 +95,7 @@ export async function loadOpenAtlas(): Promise<Atlas> {
     cefr: idx.cefr,
     words,
     byId,
+    byWord,
     peek: (id) => cache.get(id),
     async entry(id) {
       const hit = cache.get(id);
@@ -94,10 +125,18 @@ interface RedbookWord {
   word: string;
   pos: string;
   meaning: string;
+  senses?: string[];
+  sensePos?: string[];
   ipa_uk: string;
   ipa_us: string;
   sentence: string;
   translation: string;
+  examples?: { en: string; zh: string }[];
+  col?: string[];
+  fam?: string[];
+  syn?: string[];
+  ant?: string[];
+  note?: string;
   hint: string;
   cefr: number;
   topic: number;
@@ -123,7 +162,7 @@ export async function loadPrivateAtlas(): Promise<Atlas> {
     fetch(base + "redbook/catalog.json", { cache: "no-cache" }),
     loadMediaPack(),
   ]);
-  if (!response.ok) throw new Error("红宝书样板加载失败（" + response.status + "）");
+  if (!response.ok) throw new Error("体验词库加载失败（" + response.status + "）");
   const catalog = (await response.json()) as RedbookCatalog;
   if (catalog.schemaVersion !== 1 || catalog.id !== "redbook-2027-sample-100" || catalog.words.length < 100) {
     throw new Error("线上词库不是经过核验的样板。");
@@ -134,25 +173,36 @@ export async function loadPrivateAtlas(): Promise<Atlas> {
   const words: WordRef[] = catalog.words.map((word, order) => {
     if (!word.id || !word.word || seen.has(word.id)) throw new Error("样板词条 ID 缺失或重复。");
     seen.add(word.id);
-    const image = mediaUrl("redbook/images/" + String(word.seq).padStart(3, "0") + ".svg");
+    const image = resolveSampleImageUrl(word.seq);
     const uk = mediaUrl("redbook/audio/" + word.seq + "-uk.mp3");
     const us = mediaUrl("redbook/audio/" + word.seq + "-us.mp3");
     if (!image || !uk || !us) throw new Error("词条 " + word.word + " 的插画或发音资源不完整。");
 
     const media = MEDIA.img | MEDIA.uk | MEDIA.us;
     const topicName = catalog.topics[word.topic]?.[0] ?? "thinking";
+    const senses =
+      Array.isArray(word.senses) && word.senses.length > 0
+        ? buildRedbookSenses(word.senses, word.pos, word.sensePos)
+        : buildRedbookSenses([word.meaning], word.pos);
+    const ex =
+      Array.isArray(word.examples) && word.examples.length > 0
+        ? word.examples
+        : word.sentence
+          ? [{ en: word.sentence, zh: word.translation }]
+          : [];
     entries.set(word.id, {
       id: word.id,
       w: word.word,
       uk: word.ipa_uk,
       us: word.ipa_us,
-      senses: [{ pos: word.pos, zh: word.meaning, en: "" }],
-      ex: word.sentence ? [{ en: word.sentence, zh: word.translation }] : [],
-      col: [],
-      fam: [],
-      syn: [],
-      ant: [],
+      senses,
+      ex,
+      col: word.col ?? [],
+      fam: word.fam ?? [],
+      syn: word.syn ?? [],
+      ant: word.ant ?? [],
       tip: word.hint,
+      note: word.note || undefined,
       cefr: catalog.cefr[word.cefr] ?? "B1",
       topic: topicName,
       m: media,
@@ -240,6 +290,7 @@ export async function loadPrivateAtlas(): Promise<Atlas> {
     cefr: catalog.cefr,
     words,
     byId,
+    byWord: buildWordMap(words),
     peek: (id) => entries.get(id),
     entry: async (id) => {
       const entry = entries.get(id);
@@ -257,6 +308,7 @@ interface FullRedbookWord {
   word: string;
   pos: string;
   senses: string[];
+  sensePos?: string[];
   ipaUk: string;
   ipaUs: string;
   section: string;
@@ -269,8 +321,11 @@ interface FullRedbookWord {
   visualStatus: "sample" | "approved" | "pending" | "hold" | "unmatched";
   sampleSeq: number | null;
   imageUrl: string | null;
+  localImageUrl?: string | null;
   audioUk: string | null;
   audioUs: string | null;
+  localAudioUk?: string | null;
+  localAudioUs?: string | null;
   audioEx: string | null;
   audioEx2: string | null;
   examples: { en: string; zh: string }[];
@@ -284,6 +339,7 @@ interface FullRedbookWord {
 interface FullRedbookCatalog {
   schemaVersion: number;
   catalogVersion: number;
+  catalogHash?: string;
   id: string;
   name: string;
   count: number;
@@ -338,9 +394,112 @@ function isFullCatalogCapacityError(error: unknown): boolean {
   );
 }
 
+function errorTextOf(error: unknown): string {
+  if (!error) return "";
+  if (typeof error === "string") return error.toLowerCase();
+  if (typeof error !== "object") return String(error).toLowerCase();
+  const value = error as {
+    message?: unknown;
+    code?: unknown;
+    status?: unknown;
+    response?: { status?: unknown; data?: { error?: unknown; message?: unknown } };
+    data?: { error?: unknown; message?: unknown };
+  };
+  return [
+    value.message,
+    value.code,
+    value.status,
+    value.response?.status,
+    value.response?.data?.error,
+    value.response?.data?.message,
+    value.data?.error,
+    value.data?.message,
+  ]
+    .filter((part) => typeof part === "string" || typeof part === "number")
+    .map(String)
+    .join(" ")
+    .toLowerCase();
+}
+
+export function isAuthDeniedError(error: unknown): boolean {
+  const msg = errorTextOf(error);
+  return (
+    /\b(401|403)\b/.test(msg) ||
+    msg.includes("unauthorized") ||
+    msg.includes("unauthenticated") ||
+    msg.includes("forbidden")
+  );
+}
+
+export function isNetworkTransportError(error: unknown): boolean {
+  if (isAuthDeniedError(error) || isFullCatalogCapacityError(error)) return false;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  const msg = errorTextOf(error);
+  return (
+    msg.includes("failed to fetch") ||
+    msg.includes("network") ||
+    msg.includes("offline") ||
+    msg.includes("load failed") ||
+    msg.includes("err_internet") ||
+    msg.includes("econnrefused") ||
+    msg.includes("timeout") ||
+    msg.includes("timed out")
+  );
+}
+
+export interface OfflineEntitlement {
+  uid: string;
+  grantedAt: number;
+  expiresAt: number;
+}
+
+export const OFFLINE_ENTITLEMENT_KEY = "word-atlas:offline-entitlement:v1";
+const OFFLINE_ENTITLEMENT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+export function writeOfflineEntitlement(uid: string, now = Date.now()): void {
+  if (!uid || typeof localStorage === "undefined") return;
+  try {
+    const payload: OfflineEntitlement = { uid, grantedAt: now, expiresAt: now + OFFLINE_ENTITLEMENT_TTL_MS };
+    localStorage.setItem(OFFLINE_ENTITLEMENT_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore restricted storage errors.
+  }
+}
+
+export function readOfflineEntitlement(now = Date.now()): OfflineEntitlement | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(OFFLINE_ENTITLEMENT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OfflineEntitlement>;
+    if (
+      typeof parsed.uid !== "string" ||
+      !parsed.uid.trim() ||
+      typeof parsed.grantedAt !== "number" ||
+      typeof parsed.expiresAt !== "number" ||
+      parsed.expiresAt <= now
+    ) {
+      return null;
+    }
+    return { uid: parsed.uid, grantedAt: parsed.grantedAt, expiresAt: parsed.expiresAt };
+  } catch {
+    return null;
+  }
+}
+
+export function clearOfflineEntitlement(): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem(OFFLINE_ENTITLEMENT_KEY);
+  } catch {
+    // Ignore storage removal errors.
+  }
+}
+
 const FULL_CATALOG_CACHE_DB = "visual-vocab-private-catalog";
 const FULL_CATALOG_CACHE_STORE = "catalogs";
-const FULL_CATALOG_CACHE_KEY = "redbook-2027-full-6529-v1";
+export const FULL_CATALOG_CACHE_KEY = "redbook-2027-full-6529-v3";
+const LEGACY_CATALOG_CACHE_KEY = "redbook-2027-full-6529-v2";
 
 function openFullCatalogCache(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -382,7 +541,9 @@ async function writeFullCatalogCache(catalog: FullRedbookCatalog): Promise<void>
     const db = await openFullCatalogCache();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(FULL_CATALOG_CACHE_STORE, "readwrite");
-      tx.objectStore(FULL_CATALOG_CACHE_STORE).put(catalog, FULL_CATALOG_CACHE_KEY);
+      const store = tx.objectStore(FULL_CATALOG_CACHE_STORE);
+      store.put(catalog, FULL_CATALOG_CACHE_KEY);
+      store.delete(LEGACY_CATALOG_CACHE_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error("保存词库缓存失败"));
       tx.onabort = () => reject(tx.error ?? new Error("保存词库缓存中断"));
@@ -395,48 +556,79 @@ async function writeFullCatalogCache(catalog: FullRedbookCatalog): Promise<void>
 
 function validateFullRedbookCatalog(catalog: FullRedbookCatalog): void {
   if (catalog.schemaVersion !== 2 || catalog.id !== "redbook-2027-sample-100") {
-    throw new Error("完整红宝书词库版本或数据集身份不匹配。");
+    throw new Error("完整词库版本或数据集身份不匹配。");
   }
   if (catalog.count !== 6529 || catalog.words?.length !== 6529) {
-    throw new Error("完整红宝书词库数量不正确，拒绝加载不完整数据。");
+    throw new Error("完整词库数量不正确，拒绝加载不完整数据。");
   }
   const ids = new Set<string>();
   for (let i = 0; i < catalog.words.length; i += 1) {
     const word = catalog.words[i];
     if (!word.id || !word.word || !word.senses?.length || ids.has(word.id) || word.bookOrder !== i + 1) {
-      throw new Error("完整红宝书词库在第 " + (i + 1) + " 条存在缺失、重复或顺序错误。");
+      throw new Error("完整词库在第 " + (i + 1) + " 条存在缺失、重复或顺序错误。");
     }
     ids.add(word.id);
   }
 }
 
+const LEADING_POS_PREFIX_RE =
+  /^[,;，；\s]*((?:(?:phr\.\s*v|interj|modal|prep|conj|pron|abbr|pref|suff|adj|adv|det|art|num|int|aux|vt|vi|pl|n|v|a|ad)\.(?:\s*,\s*)?)+)\s+(.+)$/i;
+const GLUED_SENSE_PREFIX_RE =
+  /^义：.+?\s+((?:(?:phr\.\s*v|interj|modal|prep|conj|pron|abbr|pref|suff|adj|adv|det|art|num|int|aux|vt|vi|pl|n|v|a|ad)\.)(?:\s*,\s*(?:phr\.\s*v|interj|modal|prep|conj|pron|abbr|pref|suff|adj|adv|det|art|num|int|aux|vt|vi|pl|n|v|a|ad)\.)*)\s+(.+)$/i;
+
+/** Build per-sense POS+gloss rows, stripping stray leaked POS / "义：" prefixes while preserving Redbook order. */
+export function buildRedbookSenses(senses: string[], defaultPos: string, sensePos?: string[]): Entry["senses"] {
+  return senses.map((rawZh, index) => {
+    const trimmed = String(rawZh ?? "").trim();
+    const glued = trimmed.match(GLUED_SENSE_PREFIX_RE);
+    const match = glued ? null : trimmed.match(LEADING_POS_PREFIX_RE);
+    const inlinePos = glued
+      ? glued[1].replace(/\s+/g, " ").replace(/,\s*$/, "").trim()
+      : match
+        ? match[1].replace(/\s+/g, " ").replace(/,\s*$/, "").trim()
+        : "";
+    const zh = glued ? glued[2].trim() : match ? match[2].trim() : trimmed;
+    const explicitPos = typeof sensePos?.[index] === "string" ? sensePos[index].trim() : "";
+    return {
+      pos: explicitPos || inlinePos || defaultPos,
+      zh,
+      en: "",
+    };
+  });
+}
+
 function buildFullRedbookAtlas(catalog: FullRedbookCatalog): Atlas {
+  const isDev = Boolean(import.meta.env?.DEV);
+  const isPublicFull = IS_PUBLIC_FULL_SITE;
   const entries = new Map<string, Entry>();
   const words: WordRef[] = catalog.words.map((word) => {
-    const sampleImage = word.sampleSeq
-      ? mediaUrl("redbook/images/" + String(word.sampleSeq).padStart(3, "0") + ".svg")
-      : null;
+    const sampleImage = word.sampleSeq ? resolveSampleImageUrl(word.sampleSeq) : null;
     const sampleUk = word.sampleSeq
       ? mediaUrl("redbook/audio/" + word.sampleSeq + "-uk.mp3")
       : null;
     const sampleUs = word.sampleSeq
       ? mediaUrl("redbook/audio/" + word.sampleSeq + "-us.mp3")
       : null;
-    const img = sampleImage || word.imageUrl;
-    const uk = sampleUk || word.audioUk;
-    const us = sampleUs || word.audioUs;
+    const resolvedAtlasImg = resolveFullCatalogImageUrl(word.imageUrl, isDev);
+    const curatedLocalImg = resolveLocalApprovedImageUrl(word.localImageUrl, isDev, isPublicFull);
+    const img = sampleImage || curatedLocalImg || resolvedAtlasImg;
+    const uk = sampleUk || resolveFullCatalogAudioUrl(word.audioUk, word.localAudioUk, "uk", isDev, undefined, isPublicFull);
+    const us = sampleUs || resolveFullCatalogAudioUrl(word.audioUs, word.localAudioUs, "us", isDev, undefined, isPublicFull);
+    const exAudio = word.sampleSeq ? null : resolveFullCatalogAudioUrl(word.audioEx, null, "ex", isDev);
+    const ex2Audio = word.sampleSeq ? null : resolveFullCatalogAudioUrl(word.audioEx2, null, "ex2", isDev);
+    const effectiveVisualStatus = !sampleImage && curatedLocalImg ? "approved" : word.visualStatus;
     const media = (img ? MEDIA.img : 0)
       | (uk ? MEDIA.uk : 0)
       | (us ? MEDIA.us : 0)
-      | (word.audioEx ? MEDIA.ex : 0)
-      | (word.audioEx2 ? MEDIA.ex2 : 0);
+      | (exAudio ? MEDIA.ex : 0)
+      | (ex2Audio ? MEDIA.ex2 : 0);
     const topicKey = catalog.topics[word.topicIndex]?.[0] ?? "required";
     entries.set(word.id, {
       id: word.id,
       w: word.word,
       uk: word.ipaUk,
       us: word.ipaUs,
-      senses: word.senses.map((zh) => ({ pos: word.pos, zh, en: "" })),
+      senses: buildRedbookSenses(word.senses, word.pos, word.sensePos),
       ex: word.examples ?? [],
       col: word.col ?? [],
       fam: word.fam ?? [],
@@ -450,9 +642,9 @@ function buildFullRedbookAtlas(catalog: FullRedbookCatalog): Atlas {
       section: word.section,
       bookOrder: word.bookOrder,
       meaningStatus: word.meaningStatus,
-      visualStatus: word.visualStatus,
+      visualStatus: effectiveVisualStatus,
       m: media,
-      media: { img, uk, us, ex: word.audioEx, ex2: word.audioEx2 },
+      media: { img, uk, us, ex: exAudio, ex2: ex2Audio },
     });
     return {
       id: word.id,
@@ -466,53 +658,138 @@ function buildFullRedbookAtlas(catalog: FullRedbookCatalog): Atlas {
     };
   });
   const byId = new Map(words.map((word) => [word.id, word]));
+  const byWord = buildWordMap(words);
   return {
     id: catalog.id,
     name: catalog.name,
     kind: "private",
     count: catalog.count,
     examples: catalog.examples,
-    illustrated: catalog.illustrated,
+    illustrated: words.filter((word) => (word.media & MEDIA.img) !== 0).length,
     topics: catalog.topics,
     cefr: catalog.cefr,
     sourceStats: catalog.stats,
     words,
     byId,
+    byWord,
     peek: (id) => entries.get(id),
     entry: async (id) => {
       const entry = entries.get(id);
       if (!entry) throw new Error("没有找到词条 " + id);
       return entry;
     },
-    img: (ref) => entries.get(ref.id)?.media?.img ?? null,
+    img: (ref, size = "full") => {
+      const full = entries.get(ref.id)?.media?.img ?? null;
+      return size === "thumb" ? toAtlasThumbUrl(full) : full;
+    },
     audio: (ref, kind) => entries.get(ref.id)?.media?.[kind] ?? null,
   };
 }
 
-/** 登录后通过受保护的分块 API 加载完整 6,529 词；本机开发模式读取 .local 生成目录。 */
-export async function loadFullRedbookAtlas(authenticated: boolean): Promise<Atlas> {
-  if (!import.meta.env.DEV) {
-    if (!authenticated) throw new FullCatalogAuthRequiredError();
-    // Check the live 30-member admission gate before consulting the shared device cache.
-    // A previously cached catalogue must never bypass current account authorization.
-    try {
-      await api.post("/api/join", {});
-    } catch (error) {
-      if (isFullCatalogCapacityError(error)) throw new FullCatalogCapacityError();
-      throw error;
+/** 加载完整 6,529 词词库：DEV 读 .local，公开静态站读同源 public-catalog/，AppDeploy 生产走登录受保护分块 API。 */
+export async function loadFullRedbookAtlas(
+  authenticated: boolean,
+  opts?: { userId?: string | null; offlineFallback?: boolean },
+): Promise<Atlas> {
+  const isDev = Boolean(import.meta.env?.DEV);
+  const isPublicFull = IS_PUBLIC_FULL_SITE && !isDev;
+  const fetchPublicManifest = async () => {
+    const res = await fetch(`${BASE}/public-catalog/manifest.json`, { cache: "no-cache" });
+    if (!res.ok) throw new Error("公开词库清单加载失败（" + res.status + "）");
+    return (await res.json()) as Omit<FullRedbookCatalog, "words"> & { chunkSize: number; chunkCount: number };
+  };
+
+  let verifiedOffline = false;
+  if (!isDev && !isPublicFull) {
+    if (!authenticated && !opts?.offlineFallback) {
+      if (typeof navigator === "undefined" || navigator.onLine !== false) clearOfflineEntitlement();
+      throw new FullCatalogAuthRequiredError();
+    }
+    const checkOfflineFallback = () => {
+      const ent = readOfflineEntitlement();
+      if (ent && (!opts?.userId || ent.uid === opts.userId)) {
+        verifiedOffline = true;
+        return true;
+      }
+      return false;
+    };
+    if (opts?.offlineFallback && typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (!checkOfflineFallback()) throw new FullCatalogAuthRequiredError();
+    } else {
+      try {
+        await api.post("/api/join", {});
+        if (opts?.userId) writeOfflineEntitlement(opts.userId);
+      } catch (error) {
+        if (isFullCatalogCapacityError(error)) {
+          clearOfflineEntitlement();
+          throw new FullCatalogCapacityError();
+        }
+        if (isAuthDeniedError(error)) {
+          clearOfflineEntitlement();
+          throw new FullCatalogAuthRequiredError();
+        }
+        if (isNetworkTransportError(error) && checkOfflineFallback()) {
+          // Allow cached full book during transport outages for previously admitted accounts.
+        } else {
+          throw error;
+        }
+      }
     }
   }
 
-  let catalog = await readFullCatalogCache();
+  let catalog = isDev ? null : await readFullCatalogCache();
+  let prefetchedManifest: (Omit<FullRedbookCatalog, "words"> & { chunkSize: number; chunkCount: number }) | null = null;
+  if (catalog && !isDev && !verifiedOffline && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+    try {
+      const manifest = isPublicFull
+        ? await fetchPublicManifest()
+        : ((await api.get("/api/vocab/catalog")).data as Omit<FullRedbookCatalog, "words"> & { chunkSize: number; chunkCount: number });
+      const versionChanged = manifest.catalogVersion !== catalog.catalogVersion;
+      const hashChanged = Boolean(manifest.catalogHash && manifest.catalogHash !== catalog.catalogHash);
+      if (versionChanged || hashChanged) {
+        prefetchedManifest = manifest;
+        catalog = null;
+      }
+    } catch {
+      // Keep valid cached catalog if manifest revalidation fails transiently.
+    }
+  }
+
   if (!catalog) {
-    if (import.meta.env.DEV) {
+    if (isDev) {
       const localCatalogUrl = new URL("/local/redbook/full-catalog.json", window.location.origin);
       const response = await fetch(localCatalogUrl, { cache: "no-store" });
       if (!response.ok) throw new Error("本机完整词库加载失败（" + response.status + "），请先运行 build:redbook-full-catalog。");
       catalog = (await response.json()) as FullRedbookCatalog;
+    } else if (isPublicFull) {
+      const manifest = prefetchedManifest ?? (await fetchPublicManifest());
+      if (manifest.schemaVersion !== 2 || manifest.count !== 6529 || !manifest.chunkCount) {
+        throw new Error("公开完整词库清单不正确。");
+      }
+      const chunks: FullRedbookWord[][] = [];
+      const batchSize = 6;
+      const hashQuery = manifest.catalogHash ? `?v=${encodeURIComponent(manifest.catalogHash.slice(0, 12))}` : "";
+      for (let start = 0; start < manifest.chunkCount; start += batchSize) {
+        const batch = await Promise.all(
+          Array.from(
+            { length: Math.min(batchSize, manifest.chunkCount - start) },
+            async (_, offset) => {
+              const idx = start + offset;
+              const response = await fetch(`${BASE}/public-catalog/chunks/${idx}.json${hashQuery}`);
+              if (!response.ok) throw new Error(`公开词库分块 ${idx} 加载失败（${response.status}）`);
+              return ((await response.json()) as { words: FullRedbookWord[] }).words;
+            },
+          ),
+        );
+        chunks.push(...batch);
+      }
+      catalog = { ...manifest, words: chunks.flat() };
+    } else if (verifiedOffline) {
+      throw new FullCatalogAuthRequiredError();
     } else {
-      const manifestResponse = await api.get("/api/vocab/catalog");
-      const manifest = manifestResponse.data as Omit<FullRedbookCatalog, "words"> & { chunkSize: number; chunkCount: number };
+      const manifest =
+        prefetchedManifest ??
+        ((await api.get("/api/vocab/catalog")).data as Omit<FullRedbookCatalog, "words"> & { chunkSize: number; chunkCount: number });
       if (manifest.schemaVersion !== 2 || manifest.count !== 6529 || !manifest.chunkCount) {
         throw new Error("云端完整词库清单不正确。");
       }

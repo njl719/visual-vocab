@@ -1,4 +1,5 @@
 import type { Atlas, Entry } from "../atlas/types";
+import { resolvePackedMediaUrl } from "../lib/media";
 import { toast } from "./Toast";
 
 const SERIF = '"Fraunces Variable", "Songti SC", "Noto Serif SC", Georgia, serif';
@@ -7,6 +8,9 @@ const SANS = '-apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei
 function loadImage(src: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
+    if (/^https?:\/\//i.test(src)) {
+      img.crossOrigin = "anonymous";
+    }
     img.onload = () => resolve(img);
     img.onerror = reject;
     img.src = src;
@@ -51,7 +55,7 @@ export async function renderWordCard(atlas: Atlas, e: Entry) {
   ctx.fillRect(0, 0, W, H);
   const pad = 72;
   const art = W - pad * 2;
-  const src = atlas.img(e);
+  const src = await resolvePackedMediaUrl(atlas.img(e));
   ctx.save();
   roundRect(ctx, pad, pad, art, art * 0.78, 36);
   ctx.clip();
