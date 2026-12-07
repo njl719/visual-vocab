@@ -1,4 +1,5 @@
 import { unzipSync } from "fflate";
+import { IS_PUBLIC_FULL_SITE } from "../config";
 
 const BASE = (import.meta.env?.BASE_URL ?? "/").replace(/\/$/, "") + "/";
 const WORD_ATLAS_CDN_RE = /^https:\/\/cdn\.jsdelivr\.net\/gh\/designfuchen\/word-atlas@[^/]+\/public\/atlas\/(.+)$/;
@@ -15,11 +16,25 @@ export async function loadMediaPack(): Promise<void> {
   if (media) return;
   if (!loading) {
     loading = (async () => {
-      const response = await fetch(BASE + "resources/vocab-media.zip", {
-        cache: import.meta.env?.DEV ? "no-cache" : "force-cache",
-      });
-      if (!response.ok) throw new Error("媒体资源包加载失败（" + response.status + "）");
-      const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+      const cacheMode: RequestCache = import.meta.env?.DEV ? "no-cache" : "force-cache";
+      let zipBytes: Uint8Array;
+      if (IS_PUBLIC_FULL_SITE && !import.meta.env?.DEV) {
+        const parts = await Promise.all(
+          [0, 1].map(async (idx) => {
+            const res = await fetch(`${BASE}resources/vocab-media-${idx}.bin`, { cache: cacheMode });
+            if (!res.ok) throw new Error(`媒体资源分片 ${idx} 加载失败（${res.status}）`);
+            return new Uint8Array(await res.arrayBuffer());
+          }),
+        );
+        zipBytes = new Uint8Array(parts[0].byteLength + parts[1].byteLength);
+        zipBytes.set(parts[0], 0);
+        zipBytes.set(parts[1], parts[0].byteLength);
+      } else {
+        const response = await fetch(BASE + "resources/vocab-media.zip", { cache: cacheMode });
+        if (!response.ok) throw new Error("媒体资源包加载失败（" + response.status + "）");
+        zipBytes = new Uint8Array(await response.arrayBuffer());
+      }
+      const files = unzipSync(zipBytes);
       const manifestBytes = files["media-manifest.json"];
       if (!manifestBytes) throw new Error("媒体资源包缺少清单。");
       const manifest = JSON.parse(new TextDecoder().decode(manifestBytes)) as {

@@ -124,7 +124,10 @@ const resourcesOut = path.join(STAGING_PUBLIC, "resources");
 fs.mkdirSync(resourcesOut, { recursive: true });
 const mediaZipSrc = path.join(PUBLIC, "resources", "vocab-media.zip");
 assert(fs.existsSync(mediaZipSrc), `Missing sample media pack: ${mediaZipSrc}`);
-fs.copyFileSync(mediaZipSrc, path.join(resourcesOut, "vocab-media.zip"));
+const mediaZipBytes = fs.readFileSync(mediaZipSrc);
+const splitAt = Math.ceil(mediaZipBytes.byteLength / 2);
+fs.writeFileSync(path.join(resourcesOut, "vocab-media-0.bin"), mediaZipBytes.subarray(0, splitAt));
+fs.writeFileSync(path.join(resourcesOut, "vocab-media-1.bin"), mediaZipBytes.subarray(splitAt));
 for (const icon of ["icon-180.png", "icon-192.png", "icon-512.png"]) {
   fs.copyFileSync(path.join(PUBLIC, icon), path.join(resourcesOut, icon));
 }

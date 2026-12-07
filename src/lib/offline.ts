@@ -8,7 +8,8 @@ const CORE_PATHS = IS_PUBLIC_FULL_SITE
       "manifest.webmanifest",
       "favicon.svg",
       "public-catalog/manifest.json",
-      "resources/vocab-media.zip",
+      "resources/vocab-media-0.bin",
+      "resources/vocab-media-1.bin",
     ]
   : [
       "index.html",
