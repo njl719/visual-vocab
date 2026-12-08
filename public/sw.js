@@ -1,6 +1,6 @@
 // 词光 Visual Vocab service worker
 // 仅缓存公开静态资源；账号进度与认证/API 响应永不进入 Cache Storage。
-const VERSION = "vv-6";
+const VERSION = "vv-7";
 const SHELL_CACHE = VERSION + "-shell";
 const MEDIA_CACHE = VERSION + "-media";
 const LOCAL_CACHE = VERSION + "-local";
