@@ -686,18 +686,95 @@ function buildFullRedbookAtlas(catalog: FullRedbookCatalog): Atlas {
   };
 }
 
-/** 加载完整 6,529 词词库：DEV 读 .local，公开静态站读同源 public-catalog/，AppDeploy 生产走登录受保护分块 API。 */
+export interface BootProgress {
+  stage: "cache" | "manifest" | "chunks" | "media" | "ready";
+  percent: number;
+  detail: string;
+}
+
+export interface LoadFullAtlasOptions {
+  userId?: string | null;
+  offlineFallback?: boolean;
+  onProgress?: (progress: BootProgress) => void;
+  /** Fired asynchronously when a newer public catalog was downloaded in the background for next reload. */
+  onCatalogUpdated?: (info: { version: number; hash?: string }) => void;
+}
+
+/** Combine concurrent catalog-chunk and media-pack fractions into a monotonic 0..100 boot percentage. */
+export function combineBootProgress(chunkFraction: number, mediaFraction: number): number {
+  const c = Math.min(1, Math.max(0, Number.isFinite(chunkFraction) ? chunkFraction : 0));
+  const m = Math.min(1, Math.max(0, Number.isFinite(mediaFraction) ? mediaFraction : 0));
+  return Math.min(99, Math.max(5, Math.round(5 + c * 58 + m * 36)));
+}
+
+type PublicCatalogManifest = Omit<FullRedbookCatalog, "words"> & {
+  chunkSize: number;
+  chunkCount: number;
+};
+
+async function fetchPublicManifest(): Promise<PublicCatalogManifest> {
+  const res = await fetch(`${BASE}/public-catalog/manifest.json`, { cache: "no-cache" });
+  if (!res.ok) throw new Error("公开词库清单加载失败（" + res.status + "）");
+  return (await res.json()) as PublicCatalogManifest;
+}
+
+async function fetchPublicCatalogChunks(
+  manifest: PublicCatalogManifest,
+  onChunkDone?: (done: number, total: number) => void,
+): Promise<FullRedbookCatalog> {
+  if (manifest.schemaVersion !== 2 || manifest.count !== 6529 || !manifest.chunkCount) {
+    throw new Error("公开完整词库清单不正确。");
+  }
+  const chunks: FullRedbookWord[][] = new Array(manifest.chunkCount);
+  const batchSize = 9;
+  const hashQuery = manifest.catalogHash ? `?v=${encodeURIComponent(manifest.catalogHash.slice(0, 12))}` : "";
+  let completed = 0;
+  for (let start = 0; start < manifest.chunkCount; start += batchSize) {
+    const count = Math.min(batchSize, manifest.chunkCount - start);
+    await Promise.all(
+      Array.from({ length: count }, async (_, offset) => {
+        const idx = start + offset;
+        const response = await fetch(`${BASE}/public-catalog/chunks/${idx}.json${hashQuery}`);
+        if (!response.ok) throw new Error(`公开词库分块 ${idx} 加载失败（${response.status}）`);
+        chunks[idx] = ((await response.json()) as { words: FullRedbookWord[] }).words;
+        completed += 1;
+        onChunkDone?.(completed, manifest.chunkCount);
+      }),
+    );
+  }
+  return { ...manifest, words: chunks.flat() };
+}
+
+/** Revalidate public catalog in the background after an instant IndexedDB boot. */
+function revalidatePublicCatalogInBackground(
+  cached: FullRedbookCatalog,
+  onCatalogUpdated?: (info: { version: number; hash?: string }) => void,
+): void {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  void (async () => {
+    try {
+      const manifest = await fetchPublicManifest();
+      const versionChanged = manifest.catalogVersion !== cached.catalogVersion;
+      const hashChanged = Boolean(manifest.catalogHash && manifest.catalogHash !== cached.catalogHash);
+      if (!versionChanged && !hashChanged) return;
+      const fresh = await fetchPublicCatalogChunks(manifest);
+      validateFullRedbookCatalog(fresh);
+      await writeFullCatalogCache(fresh);
+      onCatalogUpdated?.({ version: fresh.catalogVersion, hash: fresh.catalogHash });
+    } catch {
+      // Transient offline or network failure never disturbs the active session.
+    }
+  })();
+}
+
+/** 加载完整 6,529 词词库：DEV 读 .local，公开静态站读同源 public-catalog/（复访秒开 + 后台更新），AppDeploy 生产走登录受保护分块 API。 */
 export async function loadFullRedbookAtlas(
   authenticated: boolean,
-  opts?: { userId?: string | null; offlineFallback?: boolean },
+  opts?: LoadFullAtlasOptions,
 ): Promise<Atlas> {
   const isDev = Boolean(import.meta.env?.DEV);
   const isPublicFull = IS_PUBLIC_FULL_SITE && !isDev;
-  const fetchPublicManifest = async () => {
-    const res = await fetch(`${BASE}/public-catalog/manifest.json`, { cache: "no-cache" });
-    if (!res.ok) throw new Error("公开词库清单加载失败（" + res.status + "）");
-    return (await res.json()) as Omit<FullRedbookCatalog, "words"> & { chunkSize: number; chunkCount: number };
-  };
+  const emit = (progress: BootProgress) => opts?.onProgress?.(progress);
 
   let verifiedOffline = false;
   if (!isDev && !isPublicFull) {
@@ -737,13 +814,25 @@ export async function loadFullRedbookAtlas(
     }
   }
 
+  emit({ stage: "cache", percent: 8, detail: "正在检查本机词库缓存…" });
   let catalog = isDev ? null : await readFullCatalogCache();
-  let prefetchedManifest: (Omit<FullRedbookCatalog, "words"> & { chunkSize: number; chunkCount: number }) | null = null;
+  let prefetchedManifest: PublicCatalogManifest | null = null;
+
+  // Fast repeat-visit path for open public site: serve valid IndexedDB immediately and check updates in background.
+  if (catalog && isPublicFull) {
+    validateFullRedbookCatalog(catalog);
+    emit({ stage: "media", percent: 72, detail: "已命中本机 6,529 词缓存，正在唤醒媒体…" });
+    await loadMediaPack((frac) => {
+      emit({ stage: "media", percent: Math.round(72 + frac * 26), detail: "已命中本机缓存，准备界面中…" });
+    }).catch(() => undefined);
+    revalidatePublicCatalogInBackground(catalog, opts?.onCatalogUpdated);
+    emit({ stage: "ready", percent: 100, detail: "准备就绪" });
+    return buildFullRedbookAtlas(catalog);
+  }
+
   if (catalog && !isDev && !verifiedOffline && (typeof navigator === "undefined" || navigator.onLine !== false)) {
     try {
-      const manifest = isPublicFull
-        ? await fetchPublicManifest()
-        : ((await api.get("/api/vocab/catalog")).data as Omit<FullRedbookCatalog, "words"> & { chunkSize: number; chunkCount: number });
+      const manifest = (await api.get("/api/vocab/catalog")).data as PublicCatalogManifest;
       const versionChanged = manifest.catalogVersion !== catalog.catalogVersion;
       const hashChanged = Boolean(manifest.catalogHash && manifest.catalogHash !== catalog.catalogHash);
       if (versionChanged || hashChanged) {
@@ -755,52 +844,65 @@ export async function loadFullRedbookAtlas(
     }
   }
 
+  let mediaReadyPromise: Promise<void> | null = null;
+
   if (!catalog) {
     if (isDev) {
+      emit({ stage: "chunks", percent: 25, detail: "正在加载本机开发词库…" });
       const localCatalogUrl = new URL("/local/redbook/full-catalog.json", window.location.origin);
-      const response = await fetch(localCatalogUrl, { cache: "no-store" });
+      const [response] = await Promise.all([
+        fetch(localCatalogUrl, { cache: "no-store" }),
+        loadMediaPack().catch(() => undefined),
+      ]);
       if (!response.ok) throw new Error("本机完整词库加载失败（" + response.status + "），请先运行 build:redbook-full-catalog。");
       catalog = (await response.json()) as FullRedbookCatalog;
+      mediaReadyPromise = Promise.resolve();
     } else if (isPublicFull) {
+      let chunkFrac = 0;
+      let mediaFrac = 0;
+      let lastDetail = "正在连接公开词库…";
+      const reportParallel = (stage: BootProgress["stage"], detail: string) => {
+        lastDetail = detail;
+        emit({ stage, percent: combineBootProgress(chunkFrac, mediaFrac), detail });
+      };
+      // Overlap the 9.5 MB media pack download with the 27 catalog JSON chunks to cut cold-start wait.
+      mediaReadyPromise = loadMediaPack((frac, detail) => {
+        mediaFrac = frac;
+        reportParallel("media", chunkFrac < 1 ? lastDetail : detail);
+      }).catch(() => undefined);
+
+      reportParallel("manifest", "正在读取词库清单…");
       const manifest = prefetchedManifest ?? (await fetchPublicManifest());
-      if (manifest.schemaVersion !== 2 || manifest.count !== 6529 || !manifest.chunkCount) {
-        throw new Error("公开完整词库清单不正确。");
-      }
-      const chunks: FullRedbookWord[][] = [];
-      const batchSize = 6;
-      const hashQuery = manifest.catalogHash ? `?v=${encodeURIComponent(manifest.catalogHash.slice(0, 12))}` : "";
-      for (let start = 0; start < manifest.chunkCount; start += batchSize) {
-        const batch = await Promise.all(
-          Array.from(
-            { length: Math.min(batchSize, manifest.chunkCount - start) },
-            async (_, offset) => {
-              const idx = start + offset;
-              const response = await fetch(`${BASE}/public-catalog/chunks/${idx}.json${hashQuery}`);
-              if (!response.ok) throw new Error(`公开词库分块 ${idx} 加载失败（${response.status}）`);
-              return ((await response.json()) as { words: FullRedbookWord[] }).words;
-            },
-          ),
-        );
-        chunks.push(...batch);
-      }
-      catalog = { ...manifest, words: chunks.flat() };
+      reportParallel("chunks", `正在下载完整词库 (0/${manifest.chunkCount})…`);
+      catalog = await fetchPublicCatalogChunks(manifest, (done, total) => {
+        chunkFrac = done / Math.max(1, total);
+        reportParallel("chunks", `正在下载完整词库 (${done}/${total})…`);
+      });
     } else if (verifiedOffline) {
       throw new FullCatalogAuthRequiredError();
     } else {
       const manifest =
         prefetchedManifest ??
-        ((await api.get("/api/vocab/catalog")).data as Omit<FullRedbookCatalog, "words"> & { chunkSize: number; chunkCount: number });
+        ((await api.get("/api/vocab/catalog")).data as PublicCatalogManifest);
       if (manifest.schemaVersion !== 2 || manifest.count !== 6529 || !manifest.chunkCount) {
         throw new Error("云端完整词库清单不正确。");
       }
+      mediaReadyPromise = loadMediaPack().catch(() => undefined);
       const chunks: FullRedbookWord[][] = [];
       const batchSize = 5;
+      let done = 0;
       for (let start = 0; start < manifest.chunkCount; start += batchSize) {
         const batch = await Promise.all(
           Array.from(
             { length: Math.min(batchSize, manifest.chunkCount - start) },
             async (_, offset) => {
               const response = await api.get("/api/vocab/catalog/" + (start + offset));
+              done += 1;
+              emit({
+                stage: "chunks",
+                percent: combineBootProgress(done / manifest.chunkCount, 0.4),
+                detail: `正在同步云端词库 (${done}/${manifest.chunkCount})…`,
+              });
               return (response.data as { words: FullRedbookWord[] }).words;
             },
           ),
@@ -810,9 +912,16 @@ export async function loadFullRedbookAtlas(
       catalog = { ...manifest, words: chunks.flat() };
     }
     validateFullRedbookCatalog(catalog);
-    await writeFullCatalogCache(catalog);
+    // Persist to IndexedDB asynchronously so structured-clone serialization never blocks first paint.
+    if (!isDev) void writeFullCatalogCache(catalog);
   }
   validateFullRedbookCatalog(catalog);
-  await loadMediaPack().catch(() => undefined);
+  if (mediaReadyPromise) {
+    await mediaReadyPromise;
+  } else {
+    emit({ stage: "media", percent: 82, detail: "正在准备媒体资源…" });
+    await loadMediaPack().catch(() => undefined);
+  }
+  emit({ stage: "ready", percent: 100, detail: "准备就绪" });
   return buildFullRedbookAtlas(catalog);
 }

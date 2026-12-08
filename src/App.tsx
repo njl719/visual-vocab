@@ -1,8 +1,9 @@
-import { BookOpen, ChevronLeft, ChevronRight, Compass, Github, Keyboard, Moon, Search, Sun, User } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { BookOpen, ChevronLeft, ChevronRight, Compass, Github, Keyboard, Moon, Search, Sun, User, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { auth } from "@appdeploy/client";
 import { AtlasContext, useAtlas, useEntry } from "./atlas/context";
 import {
+  type BootProgress,
   FullCatalogAuthRequiredError,
   FullCatalogCapacityError,
   isNetworkTransportError,
@@ -14,13 +15,6 @@ import { ensureOfflineWorker } from "./lib/offline";
 import type { Atlas } from "./atlas/types";
 import { IS_PUBLIC_FULL_SITE, REPO_URL } from "./config";
 import { closeWord, currentLocation, go, openWord, useLocation, type Route } from "./lib/router";
-import { AtlasPage } from "./pages/Atlas";
-import { About } from "./pages/About";
-import { Learn } from "./pages/Learn";
-import { Me } from "./pages/Me";
-import { Onboarding } from "./pages/Onboarding";
-import { Practice } from "./pages/Practice";
-import { QaReview } from "./pages/QaReview";
 import { Today } from "./pages/Today";
 import { cue } from "./lib/sound";
 import { play, playSequence, playSlow, setAudioPreferences, stopAudio, warmVoices } from "./lib/audio";
@@ -33,6 +27,16 @@ import { Palette } from "./ui/Palette";
 import { Sheet } from "./ui/Sheet";
 import { shouldShowSplash, Splash } from "./ui/Splash";
 import { toast, Toasts } from "./ui/Toast";
+
+const AtlasPage = lazy(() => import("./pages/Atlas").then((m) => ({ default: m.AtlasPage })));
+const About = lazy(() => import("./pages/About").then((m) => ({ default: m.About })));
+const Learn = lazy(() => import("./pages/Learn").then((m) => ({ default: m.Learn })));
+const Me = lazy(() => import("./pages/Me").then((m) => ({ default: m.Me })));
+const Onboarding = lazy(() => import("./pages/Onboarding").then((m) => ({ default: m.Onboarding })));
+const Practice = lazy(() => import("./pages/Practice").then((m) => ({ default: m.Practice })));
+const QaReview = import.meta.env.DEV
+  ? lazy(() => import("./pages/QaReview").then((m) => ({ default: m.QaReview })))
+  : null;
 
 const NAV: { page: Route["page"]; label: string; icon: typeof Compass }[] = [
   { page: "today", label: "今日", icon: Compass },
@@ -69,6 +73,12 @@ function useTheme() {
 export default function App() {
   const [atlas, setAtlas] = useState<Atlas | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [bootProgress, setBootProgress] = useState<BootProgress>({
+    stage: "cache",
+    percent: 6,
+    detail: "正在准备词光词库…",
+  });
+  const [catalogUpdated, setCatalogUpdated] = useState(false);
   const { dark } = useTheme();
   const accent = useStore((s) => s.settings.accent);
   const speechRate = useStore((s) => s.settings.speechRate);
@@ -107,7 +117,19 @@ export default function App() {
         }
         let selected: Atlas;
         try {
-          selected = await loadFullRedbookAtlas(IS_PUBLIC_FULL_SITE || !!user, { userId: activeUid, offlineFallback });
+          selected = await loadFullRedbookAtlas(IS_PUBLIC_FULL_SITE || !!user, {
+            userId: activeUid,
+            offlineFallback,
+            onProgress: (p) => {
+              if (!alive) return;
+              setBootProgress((prev) =>
+                p.percent >= prev.percent ? p : { ...p, percent: prev.percent },
+              );
+            },
+            onCatalogUpdated: () => {
+              if (alive) setCatalogUpdated(true);
+            },
+          });
         } catch (loadError) {
           if (
             !(loadError instanceof FullCatalogAuthRequiredError) &&
@@ -148,17 +170,43 @@ export default function App() {
     return (
       <div className="boot" aria-busy="true">
         <Logo />
-        <span className="spinner" />
+        <div
+          className="boot-progress"
+          role="progressbar"
+          aria-label="词库加载进度"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={bootProgress.percent}
+        >
+          <div className="boot-bar">
+            <span className="boot-bar-fill" style={{ width: `${bootProgress.percent}%` }} />
+          </div>
+          <p className="boot-detail">
+            {bootProgress.detail} {bootProgress.percent}%
+          </p>
+        </div>
       </div>
     );
   return (
     <AtlasContext.Provider value={atlas}>
-      <Shell dark={dark} />
+      <Shell
+        dark={dark}
+        catalogUpdated={catalogUpdated}
+        onDismissUpdate={() => setCatalogUpdated(false)}
+      />
     </AtlasContext.Provider>
   );
 }
 
-function Shell({ dark }: { dark: boolean }) {
+function Shell({
+  dark,
+  catalogUpdated,
+  onDismissUpdate,
+}: {
+  dark: boolean;
+  catalogUpdated: boolean;
+  onDismissUpdate: () => void;
+}) {
   const { route, word } = useLocation();
   const onboarded = useStore((s) => s.settings.onboarded);
   const accent = useStore((s) => s.settings.accent);
@@ -253,13 +301,15 @@ function Shell({ dark }: { dark: boolean }) {
       )}
 
       <main className="main" id="main">
-        {route.page === "today" && <Today />}
-        {route.page === "atlas" && <AtlasPage route={route} />}
-        {route.page === "learn" && <Learn />}
-        {route.page === "practice" && <Practice />}
-        {route.page === "me" && <Me />}
-        {route.page === "about" && <About />}
-        {route.page === "qa" && import.meta.env.DEV && <QaReview />}
+        <Suspense fallback={<div className="route-fallback" aria-busy="true"><span className="spinner" /></div>}>
+          {route.page === "today" && <Today />}
+          {route.page === "atlas" && <AtlasPage route={route} />}
+          {route.page === "learn" && <Learn />}
+          {route.page === "practice" && <Practice />}
+          {route.page === "me" && <Me />}
+          {route.page === "about" && <About />}
+          {route.page === "qa" && QaReview && <QaReview />}
+        </Suspense>
       </main>
 
       {!focus && (
@@ -288,8 +338,23 @@ function Shell({ dark }: { dark: boolean }) {
 
       <WordSheet id={word} />
       <Palette open={palette} onClose={() => setPalette(false)} />
-      {!onboarded && !word && route.page !== "about" && route.page !== "qa" && !splash && <Onboarding />}
+      {!onboarded && !word && route.page !== "about" && route.page !== "qa" && !splash && (
+        <Suspense fallback={null}>
+          <Onboarding />
+        </Suspense>
+      )}
       {splash && <Splash onDone={() => setSplash(false)} />}
+      {catalogUpdated && !focus && (
+        <div className="update-banner" role="status" aria-live="polite">
+          <span>词库已静默更新至最新版</span>
+          <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+            立即刷新
+          </button>
+          <button type="button" className="icon-btn" onClick={onDismissUpdate} aria-label="稍后刷新">
+            <X size={16} />
+          </button>
+        </div>
+      )}
       <Toasts />
       <AmbienceController />
     </div>

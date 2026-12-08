@@ -60,11 +60,13 @@ export interface AtlasSourceStats {
   sampleWords: number;
   sampleImages: number;
   githubImagesApproved: number;
+  localGeneratedApproved?: number;
   githubImagesPending: number;
   githubImagesHold: number;
   githubImagesUnmatched: number;
   wordsWithUkAudio: number;
   wordsWithUsAudio: number;
+  wordsWithLocalAudioFallback?: number;
   meaningStatus: Record<string, number>;
   missingUkIpa: number;
   missingUsIpa: number;
