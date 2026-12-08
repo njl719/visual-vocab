@@ -1,7 +1,7 @@
 import { IS_PUBLIC_FULL_SITE } from "../config";
 
 /** Must stay identical to `VERSION` in `public/sw.js` (enforced by `offline.test.ts`). */
-export const SW_CACHE_VERSION = "vv-8";
+export const SW_CACHE_VERSION = "vv-9";
 export const SW_SHELL_CACHE = `${SW_CACHE_VERSION}-shell`;
 export const SHELL_ASSETS_PATH = "shell-assets.json";
 const READY_TIMEOUT_MS = 2000;
