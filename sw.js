@@ -1,6 +1,6 @@
 // 词光 Visual Vocab service worker
 // 仅缓存公开静态资源；账号进度与认证/API 响应永不进入 Cache Storage。
-const VERSION = "vv-7";
+const VERSION = "vv-8";
 const SHELL_CACHE = VERSION + "-shell";
 const MEDIA_CACHE = VERSION + "-media";
 const LOCAL_CACHE = VERSION + "-local";
@@ -23,7 +23,8 @@ async function precacheShell() {
   const cache = await caches.open(SHELL_CACHE);
   const scope = self.registration.scope;
   const indexUrl = new URL("index.html", scope);
-  // Keep install lightweight so slow mobile networks never hang boot; vocab-media.zip caches on demand / via cacheOfflinePack.
+  const shellAssetsUrl = new URL("shell-assets.json", scope);
+  // Keep install lightweight so slow mobile networks never hang boot; vocab-media caches on demand / via cacheOfflinePack.
   const urls = [
     indexUrl.href,
     new URL("manifest.webmanifest", scope).href,
@@ -44,6 +45,25 @@ async function precacheShell() {
     }
   } catch {
     // Keep installation usable when an optional shell asset cannot be fetched.
+  }
+
+  try {
+    const manifestRes = await fetch(shellAssetsUrl.href, { cache: "reload" });
+    if (manifestRes.ok) {
+      await cache.put(shellAssetsUrl.href, manifestRes.clone());
+      const data = await manifestRes.json();
+      if (data && Array.isArray(data.assets)) {
+        for (const rel of data.assets) {
+          if (typeof rel !== "string" || !rel.trim()) continue;
+          const asset = new URL(rel.replace(/^\/+/, ""), scope);
+          if (asset.origin === self.location.origin && asset.pathname.includes("/assets/")) {
+            urls.push(asset.href);
+          }
+        }
+      }
+    }
+  } catch {
+    // Optional manifest absent in dev or transiently unavailable.
   }
 
   await Promise.allSettled(
@@ -168,7 +188,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirstBounded(request, MEDIA_CACHE, MAX_MEDIA_ENTRIES));
     return;
   }
-  if (relPath === "/public-catalog/manifest.json") {
+  if (relPath === "/public-catalog/manifest.json" || relPath === "/shell-assets.json") {
     event.respondWith(networkFirst(request, SHELL_CACHE));
     return;
   }
