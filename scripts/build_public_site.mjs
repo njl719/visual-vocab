@@ -113,11 +113,31 @@ fs.writeFileSync(path.join(STAGING_PUBLIC, ".nojekyll"), "", "utf8");
 if (fs.existsSync(path.join(PUBLIC, ".well-known"))) {
   copyDir(path.join(PUBLIC, ".well-known"), path.join(STAGING_PUBLIC, ".well-known"));
 }
-if (fs.existsSync(path.join(PUBLIC, "brand"))) {
-  copyDir(path.join(PUBLIC, "brand"), path.join(STAGING_PUBLIC, "brand"));
+// Only copy social/OG brand images not bundled in vocab-media.zip (saves ~1.25 MB of duplicate WebPs).
+const brandSrcDir = path.join(PUBLIC, "brand");
+if (fs.existsSync(brandSrcDir)) {
+  const brandOutDir = path.join(STAGING_PUBLIC, "brand");
+  fs.mkdirSync(brandOutDir, { recursive: true });
+  for (const name of ["og-card.jpg", "og.webp"]) {
+    const src = path.join(brandSrcDir, name);
+    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(brandOutDir, name));
+  }
 }
-if (fs.existsSync(path.join(PUBLIC, "sfx"))) {
-  copyDir(path.join(PUBLIC, "sfx"), path.join(STAGING_PUBLIC, "sfx"));
+// Only copy unpacked splash/galaxy voice SFX (the 12 UI cues + 7 ambience loops live in vocab-media-{0,1}.bin).
+const sfxSrcDir = path.join(PUBLIC, "sfx");
+if (fs.existsSync(sfxSrcDir)) {
+  const sfxOutDir = path.join(STAGING_PUBLIC, "sfx");
+  fs.mkdirSync(sfxOutDir, { recursive: true });
+  for (const name of [
+    "splash-burst.mp3",
+    "splash-door.mp3",
+    "splash-voice.mp3",
+    "voice-galaxy-hello.mp3",
+    "voice-galaxy-lit.mp3",
+  ]) {
+    const src = path.join(sfxSrcDir, name);
+    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(sfxOutDir, name));
+  }
 }
 
 const resourcesOut = path.join(STAGING_PUBLIC, "resources");

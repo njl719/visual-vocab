@@ -7,6 +7,7 @@ import {
   buildRedbookSenses,
   buildWordMap,
   clearOfflineEntitlement,
+  combineBootProgress,
   FULL_CATALOG_CACHE_KEY,
   isAuthDeniedError,
   isNetworkTransportError,
@@ -314,4 +315,13 @@ test("offline entitlement validates UID/TTL and error classifiers separate auth 
   assert.equal(isNetworkTransportError({ response: { status: 401 } }), false);
   assert.equal(isNetworkTransportError(new TypeError("Failed to fetch")), true);
   assert.equal(isAuthDeniedError(new TypeError("Failed to fetch")), false);
+});
+
+test("combineBootProgress clamps cleanly and stays monotonic from 5% to 99%", () => {
+  assert.equal(combineBootProgress(0, 0), 5);
+  assert.equal(combineBootProgress(0.5, 0), 34);
+  assert.equal(combineBootProgress(0.5, 0.5), 52);
+  assert.equal(combineBootProgress(1, 1), 99);
+  assert.equal(combineBootProgress(Number.NaN, -0.5), 5);
+  assert.equal(combineBootProgress(2, 3), 99);
 });

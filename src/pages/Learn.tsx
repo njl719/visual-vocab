@@ -25,7 +25,7 @@ import { Rating } from "../store/srs";
 import { store, useStore, withImageFeedback, type ActiveSession, type ImageFeedback, type IntroRating, type QuizKind, type Step } from "../store/store";
 import { EntryView, Highlight } from "../ui/EntryView";
 import { Illustration } from "../ui/Illustration";
-import { Galaxy } from "../galaxy/Galaxy";
+import { LazyGalaxy as Galaxy } from "../galaxy/LazyGalaxy";
 import { AmbiencePicker } from "../ui/Ambience";
 import { Ring } from "../ui/Ring";
 import { Speak, usePlaybackState } from "../ui/Speak";

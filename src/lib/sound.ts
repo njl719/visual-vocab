@@ -49,11 +49,13 @@ function audio() {
   return ctx;
 }
 
+const BASE = (import.meta.env?.BASE_URL ?? "/").replace(/\/$/, "") + "/";
+
 function load(file: string) {
   let p = buffers.get(file);
   if (!p) {
     const c = audio();
-    const source = mediaUrl("sfx/" + file);
+    const source = mediaUrl("sfx/" + file) ?? `${BASE}sfx/${file}`;
     p = c && source
       ? fetch(source)
           .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))

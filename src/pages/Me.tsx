@@ -9,7 +9,12 @@ import { applyMutePreference, applySpellPreference, recommendedDailyNew } from "
 import { isMastered } from "../store/srs";
 import { dayKey, exportBackup, importBackup, resetProgress, store, useStore, type Settings } from "../store/store";
 import { toast } from "../ui/Toast";
-import { cacheOfflinePack, readOfflineCacheStatus, type OfflineCacheStatus } from "../lib/offline";
+import {
+  cacheOfflinePack,
+  formatStorageBytes,
+  readOfflineCacheStatus,
+  type OfflineCacheStatus,
+} from "../lib/offline";
 import { signIn, signOut, syncNow, useCloud } from "../store/cloud";
 import { streakOf } from "./Today";
 
@@ -385,9 +390,12 @@ export function Me() {
           <h3 className="eyebrow">离线缓存 · 手机 / 平板</h3>
           <p className="muted">
             {offlineStatus
-              ? offlineStatus.ready
-                ? "离线包已就绪 · 核心资源 " + offlineStatus.cached + "/" + offlineStatus.total
-                : "离线缓存 " + offlineStatus.cached + "/" + offlineStatus.total + " · 建议下载完整离线包"
+              ? (offlineStatus.ready
+                  ? `离线包已就绪（${offlineStatus.version}）· 核心与应用分片 ${offlineStatus.cached}/${offlineStatus.total}`
+                  : `离线缓存（${offlineStatus.version}）${offlineStatus.cached}/${offlineStatus.total} · 建议下载完整离线包`) +
+                (formatStorageBytes(offlineStatus.usageBytes)
+                  ? ` · 本机已用 ${formatStorageBytes(offlineStatus.usageBytes)}`
+                  : "")
               : "正在检查离线缓存…"}
           </p>
           <div className="data-actions">
@@ -402,7 +410,7 @@ export function Me() {
           </div>
           <p className="muted">
             {IS_PUBLIC_FULL_SITE
-              ? "完整 6,529 词词库在首次打开后会自动缓存到本机 IndexedDB；离线包按钮负责缓存应用壳与基础媒体资源。浏览过的插图与音频会自动进入本地缓存，断网也可继续复习并记录进度。"
+              ? "完整 6,529 词词库在首次打开后会自动缓存到本机 IndexedDB，再次访问秒开并在后台静默检测新版；离线包按钮会一并缓存全部页面代码与基础媒体包，断网也可流畅复习并记录进度。"
               : import.meta.env.DEV
                 ? "本机开发预览的完整 6,529 词词库会自动保存到 IndexedDB；离线包按钮负责缓存应用壳和基础媒体。"
                 : "完整 6,529 词词库在首次成功登录后会自动保存到本机 IndexedDB；离线包按钮负责缓存应用壳和基础媒体。浏览过的配图与音频会自动缓存，离线仍可继续复习。"}

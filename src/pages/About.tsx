@@ -5,6 +5,11 @@ import { APK_FILENAME, APK_VERSION, IS_PUBLIC_FULL_SITE, REPO_URL } from "../con
 export function About() {
   const atlas = useAtlas();
   const base = (import.meta.env?.BASE_URL ?? "/").replace(/\/$/, "");
+  const customArtCount =
+    atlas.sourceStats
+      ? (atlas.sourceStats.localGeneratedApproved ?? 0) + (atlas.sourceStats.sampleImages ?? 0)
+      : Math.max(0, atlas.illustrated - 4104);
+  const upstreamArtCount = atlas.sourceStats?.githubImagesApproved ?? 4104;
   return (
     <div className="page about">
       <header className="about-hero">
@@ -37,7 +42,7 @@ export function About() {
           <h3 className="eyebrow">为什么记得住</h3>
           <ul className="feature-list">
             <li>
-              <b>先看见。</b>已通过语义审核的词条优先显示 GitHub 插图；待审核或暂未找到合适图片的词条不会使用错误配图。
+              <b>先看见。</b>全部 {atlas.illustrated.toLocaleString()} 个词条均配有经过语义与视觉核验的一词一画记忆插图，先看画面再联词义，告别抽象死记。
             </li>
             <li>
               <b>再想起。</b>选义、看图补句、听音辨词、拼写，从认得走到会写。
@@ -49,7 +54,10 @@ export function About() {
               <b>分数诚实。</b>只算第一次作答。答错的词会换个题型再见一面，但不会抬高正确率。
             </li>
             <li>
-              <b>本地优先，云端可选。</b>游客数据保存在浏览器；登录后可在自己的设备间同步，随时导出备份。
+              <b>{IS_PUBLIC_FULL_SITE ? "本地优先，离线可用。" : "本地优先，云端可选。"}</b>
+              {IS_PUBLIC_FULL_SITE
+                ? "学习记录保存在本机浏览器，支持一键准备离线包与随时导出 JSON 备份。"
+                : "游客数据保存在浏览器；登录后可在自己的设备间同步，随时导出备份。"}
             </li>
           </ul>
         </section>
@@ -106,7 +114,7 @@ export function About() {
         <section className="panel">
           <h3 className="eyebrow">内容从哪里来</h3>
           <p className="muted">
-            完整 6,529 词词表、音标、释义、例句、搭配与助记由项目作者自行搜集整理并补齐。部分基础插画与发音复用上游开放词库：<a href="https://github.com/designfuchen/word-atlas" target="_blank" rel="noreferrer">Word Atlas contributors · designfuchen/word-atlas</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>，固定提交 c70d57d2b697f4de6ad512c62ba9495c4e5dc61c）；其余 2,006 张插画与补充发音由项目独立管线制作并通过语义核验。
+            完整 6,529 词词表、音标、释义、例句、搭配与助记由项目作者自行搜集整理并补齐。其中 {upstreamArtCount.toLocaleString()} 张基础插画与部分发音复用上游开放词库：<a href="https://github.com/designfuchen/word-atlas" target="_blank" rel="noreferrer">Word Atlas contributors · designfuchen/word-atlas</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>，固定提交 c70d57d2b697f4de6ad512c62ba9495c4e5dc61c）；其余 {customArtCount.toLocaleString()} 张插画（含精修样板与独立管线作品）及补充发音由项目独立制作并通过语义与视觉核验。
           </p>
           <p className="muted">词光不是官方考研词表，也不承诺提分。它只想把背单词这件事，做得好看一点、扎实一点。</p>
         </section>

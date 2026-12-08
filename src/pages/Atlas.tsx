@@ -1,5 +1,5 @@
 import { Grid3x3, List, RotateCcw, Search, Sparkles, X } from "lucide-react";
-import { Galaxy } from "../galaxy/Galaxy";
+import { LazyGalaxy as Galaxy } from "../galaxy/LazyGalaxy";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
 import { buildImageFallbackUrl, mediaUrl, prefetchImagesBounded } from "../lib/media";

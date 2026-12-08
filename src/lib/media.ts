@@ -12,28 +12,41 @@ let media: Map<string, string> | null = null;
 let loading: Promise<void> | null = null;
 
 /** Load and validate the deliberately small public media pack once per browser session. */
-export async function loadMediaPack(): Promise<void> {
-  if (media) return;
+export async function loadMediaPack(
+  onProgress?: (fraction: number, detail: string) => void,
+): Promise<void> {
+  if (media) {
+    onProgress?.(1, "媒体资源已就绪");
+    return;
+  }
   if (!loading) {
     loading = (async () => {
       const cacheMode: RequestCache = import.meta.env?.DEV ? "no-cache" : "force-cache";
       let zipBytes: Uint8Array;
       if (IS_PUBLIC_FULL_SITE && !import.meta.env?.DEV) {
+        let doneParts = 0;
+        onProgress?.(0.05, "正在加载媒体资源包 (0/2)…");
         const parts = await Promise.all(
           [0, 1].map(async (idx) => {
             const res = await fetch(`${BASE}resources/vocab-media-${idx}.bin`, { cache: cacheMode });
             if (!res.ok) throw new Error(`媒体资源分片 ${idx} 加载失败（${res.status}）`);
-            return new Uint8Array(await res.arrayBuffer());
+            const bytes = new Uint8Array(await res.arrayBuffer());
+            doneParts += 1;
+            onProgress?.(0.05 + doneParts * 0.35, `正在加载媒体资源包 (${doneParts}/2)…`);
+            return bytes;
           }),
         );
         zipBytes = new Uint8Array(parts[0].byteLength + parts[1].byteLength);
         zipBytes.set(parts[0], 0);
         zipBytes.set(parts[1], parts[0].byteLength);
       } else {
+        onProgress?.(0.15, "正在加载媒体资源包…");
         const response = await fetch(BASE + "resources/vocab-media.zip", { cache: cacheMode });
         if (!response.ok) throw new Error("媒体资源包加载失败（" + response.status + "）");
         zipBytes = new Uint8Array(await response.arrayBuffer());
+        onProgress?.(0.75, "正在解压媒体资源包…");
       }
+      onProgress?.(0.82, "正在解压媒体资源包…");
       const files = unzipSync(zipBytes);
       const manifestBytes = files["media-manifest.json"];
       if (!manifestBytes) throw new Error("媒体资源包缺少清单。");
@@ -86,12 +99,14 @@ export async function loadMediaPack(): Promise<void> {
         next.set(name, URL.createObjectURL(new Blob([buffer], { type })));
       }
       media = next;
+      onProgress?.(1, "媒体资源已就绪");
     })().catch((error) => {
       loading = null;
       throw error;
     });
   }
   await loading;
+  onProgress?.(1, "媒体资源已就绪");
 }
 
 /** Resolve a packed media path after loadMediaPack has completed. */

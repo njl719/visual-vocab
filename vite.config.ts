@@ -356,8 +356,51 @@ export default defineConfig(({ command }) => ({
         server.middlewares.use(localMedia);
       },
     },
+    {
+      name: "emit-shell-assets-manifest",
+      apply: "build",
+      writeBundle(options, bundle) {
+        const outDir = options.dir || process.env.APPDEPLOY_VITE_OUT_DIR || "dist";
+        const assets = Object.keys(bundle)
+          .map((file) => file.replace(/\\/g, "/"))
+          .filter((file) => /^assets\/.+\.(?:js|css)$/i.test(file))
+          .sort();
+        fs.writeFileSync(
+          path.join(outDir, "shell-assets.json"),
+          JSON.stringify({ version: 1, assets }, null, 2) + "\n",
+          "utf8",
+        );
+      },
+    },
   ],
   server: { port: 5188, strictPort: true, watch: { ignored: ["**/.local/**", "**/public/redbook/**"] } },
   preview: { port: 5188, strictPort: true },
-  build: { outDir: process.env.APPDEPLOY_VITE_OUT_DIR || "dist", chunkSizeWarningLimit: 600 },
+  build: {
+    outDir: process.env.APPDEPLOY_VITE_OUT_DIR || "dist",
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, "/");
+          if (
+            norm.includes("/node_modules/react/") ||
+            norm.includes("/node_modules/react-dom/") ||
+            norm.includes("/node_modules/scheduler/")
+          ) {
+            return "react-vendor";
+          }
+          if (norm.includes("/node_modules/lucide-react/")) {
+            return "icons-vendor";
+          }
+          if (
+            norm.includes("/node_modules/ts-fsrs/") ||
+            norm.includes("/node_modules/fflate/")
+          ) {
+            return "core-vendor";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
 }));
