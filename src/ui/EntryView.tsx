@@ -2,7 +2,7 @@ import { Bookmark, BookmarkCheck, ChevronDown, ChevronUp, Lightbulb, Play, Share
 import { useEffect, useState } from "react";
 import type { Entry, WordRef } from "../atlas/types";
 import { useAtlas } from "../atlas/context";
-import { playSequence, stopAudio } from "../lib/audio";
+import { playSequence, stopAudio, unlockAudio } from "../lib/audio";
 import { buildImageFallbackUrl } from "../lib/media";
 import { normalize, splitHighlight, splitPair } from "../lib/text";
 import { formatInterval, isMastered } from "../store/srs";
@@ -77,6 +77,7 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
   const seqActive = playback.playing && playback.id === seqId;
   const playWordAndExample = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
+    unlockAudio();
     if (seqActive) {
       stopAudio();
       return;

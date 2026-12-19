@@ -6,6 +6,7 @@ import {
   playDetailed,
   stopAudio,
   subscribePlayback,
+  unlockAudio,
   type Accent,
   type PlaybackSource,
   type PlaybackState,
@@ -110,6 +111,7 @@ export function Speak({
 
   const onMainClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    unlockAudio();
     if (longPressed.current) {
       longPressed.current = false;
       return;
@@ -123,6 +125,7 @@ export function Speak({
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    unlockAudio();
     if (!longPressSlow || slow) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     e.stopPropagation();
@@ -141,6 +144,7 @@ export function Speak({
 
   const onSlowClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    unlockAudio();
     if (tapToStop && isSlowActive) {
       stopAudio();
       return;

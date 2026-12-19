@@ -2,7 +2,7 @@ import { Eye, Headphones, Keyboard, Lightbulb, RotateCcw, SkipForward, Type, Vol
 import { useEffect, useMemo, useRef, useState } from "react";
 import { prefetch, useAtlas } from "../atlas/context";
 import type { Entry } from "../atlas/types";
-import { play, playSlow, preloadAudio, stopAudio } from "../lib/audio";
+import { play, playSlow, preloadAudio, stopAudio, unlockAudio } from "../lib/audio";
 import { cue } from "../lib/sound";
 import { mediaUrl } from "../lib/media";
 import { hashSeed, shuffle } from "../lib/text";
@@ -50,6 +50,7 @@ export function Practice() {
   }, [atlas, progress.cards, progress.mistakes, progress.bookmarks, source, startLevel, mode]);
 
   const start = async () => {
+    unlockAudio();
     const candidates = shuffle(pool.slice(0, 80), hashSeed(String(Date.now())));
     const batch = candidates.slice(0, mode === "word" ? 10 : 30);
     const entries = (await prefetch(atlas, batch))
@@ -158,6 +159,7 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
   }, [atlas, entries, mode, settings.accent, altAccent]);
 
   const replay = (slow = false) => {
+    unlockAudio();
     if (mode === "word") {
       if (slow) {
         void playSlow(atlas.audio(e, settings.accent), e.w, settings.accent, {
@@ -184,12 +186,12 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
     input.current?.focus();
     if (mode === "dictation") {
       void play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent, settings.speechRate, { isAutoplay: true });
-    } else if (mode === "word" && settings.autoplay) {
+    } else if (mode === "word" && settings.autoplay && !settings.muteMode) {
       void play(atlas.audio(e, settings.accent), e.w, settings.accent, settings.speechRate, {
         fallbackUrls: [atlas.audio(e, altAccent)],
         isAutoplay: true,
       });
-    } else if (mode === "sentence" && settings.autoplay) {
+    } else if (mode === "sentence" && settings.autoplay && !settings.muteMode) {
       void play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent, settings.speechRate, { isAutoplay: true });
     }
   }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -200,6 +202,7 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
 
   const advanceRound = (nt: typeof totalsRef.current) => {
     if (i + 1 >= entries.length) {
+      stopAudio();
       setDone(true);
       const m = typingMetrics(nt.correct, nt.typed, nt.accepted, nt.ms);
       store.progress((p) => ({ ...p, typing: [...p.typing, { at: Date.now(), mode, items: entries.length, wpm: m.wpm, accuracy: m.accuracy }].slice(-500) }));
@@ -211,9 +214,12 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
 
   const onChange = (next: string) => {
     if (done || advancingRef.current) return;
-    if (started.current === null && next) started.current = performance.now();
+    if (started.current === null && next) {
+      unlockAudio();
+      started.current = performance.now();
+    }
     const d = typingDelta(value, next, target);
-    if (settings.sfx && d.total > 0) void cue("key");
+    if (settings.sfx && !settings.muteMode && d.total > 0) void cue("key");
     const t = totalsRef.current;
     totalsRef.current = { ...t, typed: t.typed + d.total, correct: t.correct + d.correct };
     setTotals(totalsRef.current);
@@ -225,7 +231,7 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
     if (advancingRef.current) return;
     const ms = started.current ? performance.now() - started.current : 0;
     const accepted = correctCharacterCount(final, target);
-    if (settings.sfx) void cue("correct");
+    if (settings.sfx && !settings.muteMode) void cue("correct");
     const t = totalsRef.current;
     const nt = { ...t, accepted: t.accepted + accepted, ms: t.ms + ms };
     totalsRef.current = nt;
@@ -245,6 +251,7 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
 
   const skipItem = () => {
     if (done || advancingRef.current) return;
+    unlockAudio();
     stopAudio();
     setSkipped((n) => n + 1);
     const nt = totalsRef.current;

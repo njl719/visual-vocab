@@ -46,6 +46,22 @@ test("parseShellAssetPaths keeps only safe relative JS/CSS asset chunks", () => 
   assert.deepEqual(parseShellAssetPaths({}), []);
 });
 
+test("public/sw.js handles HTTP 206 audio range requests safely without passing 206 responses to Cache.put", () => {
+  const swPath = path.join(process.cwd(), "public", "sw.js");
+  const swText = fs.readFileSync(swPath, "utf8");
+  assert.match(swText, /function\s+canonicalMediaCacheKey\s*\(/);
+  assert.match(swText, /function\s+buildRangeResponse\s*\(/);
+  assert.match(swText, /function\s+handleAudioRequest\s*\(/);
+  assert.match(swText, /function\s+safeCachePut\s*\(/);
+  assert.match(swText, /headers\.delete\(\s*["']Content-Encoding["']\s*\)/);
+  assert.match(swText, /response\.status\s*===\s*200/);
+  assert.doesNotMatch(
+    swText,
+    /if\s*\(\s*response\.ok(?:\s*\|\|\s*response\.type\s*===\s*["']opaque["'])?\s*\)\s*await\s+cache\.put\(/,
+    "SW fetch strategies must not pass HTTP 206 (response.ok=true) responses directly to Cache.put",
+  );
+});
+
 test("formatStorageBytes formats KB, MB, and GB cleanly", () => {
   assert.equal(formatStorageBytes(undefined), null);
   assert.equal(formatStorageBytes(-1), null);

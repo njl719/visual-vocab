@@ -188,6 +188,8 @@ export function peekPackedMediaUrl(url: string | null | undefined): string | nul
   return packedMediaCache.get(parsed.packUrl)?.get(parsed.entry) ?? null;
 }
 
+const PACKED_ARCHIVE_TIMEOUT_MS = 15_000;
+
 /** Fetch, unzip (0-overhead stored ZIP), and cache a packed media archive once per session. */
 export async function loadPackedMediaArchive(packUrl: string): Promise<Map<string, string>> {
   const hit = packedMediaCache.get(packUrl);
@@ -195,9 +197,17 @@ export async function loadPackedMediaArchive(packUrl: string): Promise<Map<strin
   let pending = packedMediaPending.get(packUrl);
   if (!pending) {
     pending = (async () => {
-      const response = await fetch(packUrl, {
-        cache: import.meta.env?.DEV ? "no-cache" : "force-cache",
-      });
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), PACKED_ARCHIVE_TIMEOUT_MS) : null;
+      let response: Response;
+      try {
+        response = await fetch(packUrl, {
+          cache: import.meta.env?.DEV ? "no-cache" : "force-cache",
+          signal: controller?.signal,
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
       if (!response.ok) throw new Error(`媒体分包加载失败（${response.status}）：${packUrl}`);
       const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
       const entries = new Map<string, string>();
