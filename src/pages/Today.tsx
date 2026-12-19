@@ -2,6 +2,7 @@ import { ArrowRight, Flame, Keyboard, Sparkles } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import { go, openWord } from "../lib/router";
+import { unlockAudio } from "../lib/audio";
 import { cue } from "../lib/sound";
 import { mediaUrl } from "../lib/media";
 import { hashSeed } from "../lib/text";
@@ -53,6 +54,7 @@ export function Today() {
   const doneToday = today?.r ?? 0;
 
   const start = (opts?: { reviewOnly?: boolean; extra?: number }) => {
+    unlockAudio();
     const forceNew = Boolean(opts?.reviewOnly || opts?.extra);
     if (!active || forceNew) {
       const s = buildSession(atlas, progress, opts?.extra ? { ...settings, dailyNew: (today?.n ?? 0) + opts.extra } : settings, { reviewOnly: opts?.reviewOnly });

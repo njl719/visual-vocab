@@ -2,7 +2,7 @@ import { ArrowRight, Check, FastForward, Keyboard, Lightbulb, RotateCcw, Share2,
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import type { Entry, WordRef } from "../atlas/types";
-import { getPlaybackState, play, playSequence, playSlow, preloadAudio, stopAudio, subscribePlayback } from "../lib/audio";
+import { getPlaybackState, play, playSequence, playSlow, preloadAudio, stopAudio, subscribePlayback, unlockAudio } from "../lib/audio";
 import { burst } from "../lib/burst";
 import { buildImageFallbackUrl, prefetchImagesBounded } from "../lib/media";
 import { cue } from "../lib/sound";
@@ -92,6 +92,34 @@ function Runner({ session }: { session: ActiveSession }) {
   const accent = useStore((s) => s.settings.accent);
   const spell = useStore((s) => s.settings.spell);
   const muteMode = useStore((s) => s.settings.muteMode);
+
+  // Rolling lookahead preload: warm the next 4 steps' audio (including packed ZIPs & healthy CDN mirrors)
+  // and artwork before the learner clicks "next", eliminating cold-fetch silence on long sessions.
+  useEffect(() => {
+    const upcomingIds = [
+      ...new Set(session.steps.slice(session.index + 1, session.index + 5).map((s) => s.id)),
+    ];
+    if (!upcomingIds.length) return;
+    let live = true;
+    const alt = accent === "uk" ? "us" : "uk";
+    const warmEntries = (entries: (Entry | null | undefined)[]) => {
+      if (!live) return;
+      const audioUrls = entries.flatMap((e) =>
+        e ? [atlas.audio(e, accent), atlas.audio(e, alt)] : [],
+      );
+      preloadAudio(audioUrls, { max: 10 });
+      preloadImages(entries.map((e) => (e ? atlas.img(e) : null)));
+    };
+    const peeked = upcomingIds.map((id) => atlas.peek(id));
+    if (peeked.every(Boolean)) {
+      warmEntries(peeked);
+    } else {
+      void prefetch(atlas, upcomingIds).then(warmEntries);
+    }
+    return () => {
+      live = false;
+    };
+  }, [atlas, session.id, session.index, session.steps, accent]);
   const exit = () => {
     stopAudio();
     go({ page: "today" });
@@ -231,6 +259,7 @@ function Intro({ step }: { step: Step }) {
     }
   }, [entry, atlas, settings.autoplay, settings.muteMode, settings.accent, settings.speechRate, altAccent]);
   const choose = useCallback((rating: IntroRating) => {
+    unlockAudio();
     stopAudio();
     const s = store.get().settings;
     if (s.sfx && !s.muteMode) void cue("flip");
@@ -240,6 +269,7 @@ function Intro({ step }: { step: Step }) {
   const known = useCallback(() => choose("known"), [choose]);
   const forgot = useCallback(() => choose("forgot"), [choose]);
   const masterSkip = useCallback(() => {
+    unlockAudio();
     stopAudio();
     const s = store.get().settings;
     if (s.sfx && !s.muteMode) void cue("correct");
@@ -341,6 +371,7 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
   const submit = useCallback(
     (value: string, correct: boolean) => {
       if (pending) return;
+      unlockAudio();
       const ms = elapsed() * 1000;
       if (correct) {
         const el = document.querySelector<HTMLElement>(step.kind === "spell" || step.kind === "recall" ? ".slots" : `[data-option="${value}"]`);
@@ -360,6 +391,7 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
   );
 
   const next = useCallback(() => {
+    unlockAudio();
     stopAudio();
     advance(elapsed());
   }, [elapsed]);
@@ -368,6 +400,7 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
 
   const replayNormal = useCallback(() => {
     if (!entry) return;
+    unlockAudio();
     const isListen = step.kind === "listen" && !pending;
     if (isListen && playback.playing && playback.id === "listen-orb") {
       stopAudio();
@@ -381,6 +414,7 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
 
   const replaySlow = useCallback(() => {
     if (!entry) return;
+    unlockAudio();
     void playSlow(atlas.audio(entry, settings.accent), entry.w, settings.accent, {
       fallbackUrls: [atlas.audio(entry, altAccent)],
       id: step.kind === "listen" && !pending ? "listen-orb" : undefined,
@@ -388,14 +422,19 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
   }, [atlas, entry, settings.accent, altAccent, step.kind, pending]);
 
   useEffect(() => {
-    if (step.kind === "listen" && entry && !pending && !settings.muteMode) {
-      void play(atlas.audio(entry, settings.accent), entry.w, settings.accent, settings.speechRate, {
-        fallbackUrls: [atlas.audio(entry, altAccent)],
-        id: "listen-orb",
-        isAutoplay: true,
-      });
-    }
-  }, [step.kind, entry, atlas, settings.accent, settings.speechRate, settings.muteMode, altAccent, pending]);
+    if (!entry || pending || settings.muteMode) return;
+    // Auto-play pronunciation on listen prompts (always when unmuted) and on meaning/spell prompts
+    // (when autoplay is enabled). Picture and recall prompts stay silent to preserve blind-quiz integrity (G2).
+    const shouldAutoplay =
+      step.kind === "listen" ||
+      (settings.autoplay && (step.kind === "meaning" || step.kind === "spell"));
+    if (!shouldAutoplay) return;
+    void play(atlas.audio(entry, settings.accent), entry.w, settings.accent, settings.speechRate, {
+      fallbackUrls: [atlas.audio(entry, altAccent)],
+      id: step.kind === "listen" ? "listen-orb" : undefined,
+      isAutoplay: true,
+    });
+  }, [step.kind, entry, atlas, settings.autoplay, settings.accent, settings.speechRate, settings.muteMode, altAccent, pending]);
 
   const keys: Record<string, () => void> = {};
   if (pending) {

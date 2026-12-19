@@ -2,7 +2,7 @@ import { ArrowRight, Download, RotateCcw, Upload, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
 import { MEDIA } from "../atlas/types";
-import { play } from "../lib/audio";
+import { play, unlockAudio } from "../lib/audio";
 import { IS_PUBLIC_FULL_SITE } from "../config";
 import { go } from "../lib/router";
 import { applyMutePreference, applySpellPreference, recommendedDailyNew } from "../store/session";
@@ -100,6 +100,7 @@ export function Me() {
 
   const set = (patch: Partial<Settings>) => store.settings(patch);
   const testPronunciation = (accent = settings.accent, rate = settings.speechRate) => {
+    unlockAudio();
     const alt = accent === "uk" ? "us" : "uk";
     const sample = atlas.words.find((w) => atlas.audio(w, accent)) ?? atlas.words[0];
     if (sample) {

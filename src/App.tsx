@@ -17,7 +17,7 @@ import { IS_PUBLIC_FULL_SITE, REPO_URL } from "./config";
 import { closeWord, currentLocation, go, openWord, useLocation, type Route } from "./lib/router";
 import { Today } from "./pages/Today";
 import { cue } from "./lib/sound";
-import { play, playSequence, playSlow, setAudioPreferences, stopAudio, warmVoices } from "./lib/audio";
+import { play, playSequence, playSlow, preloadAudio, setAudioPreferences, stopAudio, unlockAudio, warmVoices } from "./lib/audio";
 import { store, useStore } from "./store/store";
 import { signIn, startCloudSync, useCloud } from "./store/cloud";
 import { EntryView } from "./ui/EntryView";
@@ -365,6 +365,9 @@ function WordSheet({ id }: { id: string | null }) {
   const atlas = useAtlas();
   const accent = useStore((s) => s.settings.accent);
   const speechRate = useStore((s) => s.settings.speechRate);
+  const autoplay = useStore((s) => s.settings.autoplay);
+  const muteMode = useStore((s) => s.settings.muteMode);
+  const altAccent = accent === "uk" ? "us" : "uk";
   const opened = id !== null;
   useEffect(() => {
     if (opened && store.get().settings.sfx) void cue("page");
@@ -372,6 +375,25 @@ function WordSheet({ id }: { id: string | null }) {
   useEffect(() => () => stopAudio(), [id]);
   const { entry, error } = useEntry(id);
   const ref = id ? atlas.byId.get(id) : undefined;
+  useEffect(() => {
+    if (!entry || !autoplay || muteMode) return;
+    void play(atlas.audio(entry, accent), entry.w, accent, speechRate, {
+      fallbackUrls: [atlas.audio(entry, altAccent)],
+      isAutoplay: true,
+    });
+    return () => stopAudio();
+  }, [entry, atlas, autoplay, muteMode, accent, altAccent, speechRate]);
+  useEffect(() => {
+    if (!ref) return;
+    const neighbors = [1, 2]
+      .map((offset) => atlas.words[ref.order + offset])
+      .filter((next): next is NonNullable<typeof next> => Boolean(next));
+    const urls = [
+      ...neighbors.map((next) => atlas.audio(next, accent)),
+      ...neighbors.map((next) => atlas.audio(next, altAccent)),
+    ].filter((u): u is string => Boolean(u));
+    if (urls.length > 0) preloadAudio(urls, { max: 4 });
+  }, [atlas, ref, accent, altAccent]);
   const handleClose = useCallback(() => {
     stopAudio();
     closeWord();
@@ -381,6 +403,7 @@ function WordSheet({ id }: { id: string | null }) {
       if (!ref) return;
       const n = atlas.words[ref.order + d];
       if (n) {
+        unlockAudio();
         stopAudio();
         go(currentLocation().route, n.id, true);
       }
@@ -397,18 +420,21 @@ function WordSheet({ id }: { id: string | null }) {
       else if (e.key === "ArrowRight") neighbor(1);
       else if (entry && (e.key === "r" || e.key === "R")) {
         e.preventDefault();
+        unlockAudio();
         const alt = accent === "uk" ? "us" : "uk";
         void play(atlas.audio(entry, accent), entry.w, accent, speechRate, {
           fallbackUrls: [atlas.audio(entry, alt)],
         });
       } else if (entry && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
+        unlockAudio();
         const alt = accent === "uk" ? "us" : "uk";
         void playSlow(atlas.audio(entry, accent), entry.w, accent, {
           fallbackUrls: [atlas.audio(entry, alt)],
         });
       } else if (entry && entry.ex.length > 0 && (e.key === "e" || e.key === "E")) {
         e.preventDefault();
+        unlockAudio();
         const alt = accent === "uk" ? "us" : "uk";
         void playSequence(
           [

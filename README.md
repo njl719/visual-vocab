@@ -1,5 +1,7 @@
 # 词光 · Visual Vocab
 
+![词光 Visual Vocab · 2027 考研英语 6,529 词视觉词汇书](docs/assets/banner.jpg)
+
 **把单词放进画面里：看见、听见、主动回忆，再用间隔复习真正记住。**
 
 [在线应用（公开免登录）](https://njl719.github.io/visual-vocab/) · [Android APK v1.1.0](https://github.com/njl719/visual-vocab/releases/latest) · [英文说明](README.en.md) · [项目总览](docs/PROJECT_OVERVIEW.md)
@@ -9,7 +11,7 @@
 ## 当前产品状态
 
 - **公开在线网站**：<https://njl719.github.io/visual-vocab/>（无需登录、不限人数，打开即学全部 **6,529 词**）。
-- **全量图文音覆盖**：**6,529 / 6,529** 词全部配图（`100` 样板 WebP + `4,423` CC BY 4.0 Word Atlas WebP + `2,006` 项目自研 512×512 WebP）、**6,529 / 6,529** 词英美发音、**13,058** 条双语例句、100% 搭配/助记/考点注释与 280 组易混词对比卡。
+- **全量图文音覆盖**：**6,529 / 6,529** 词全部配图（`100` 样板包 WebP + `3,737` CC BY 4.0 Word Atlas WebP + `2,692` 自研与策展 512×512 WebP；按来源合计 `3,788` 张 Word Atlas + `196` 张开放许可实景摄影 + `2,545` 张项目原创视觉图）、**6,529 / 6,529** 词英美发音（`4,879` Word Atlas + `1,650` 本地补充）、**13,058** 条双语例句、100% 搭配/助记/考点注释与 280 组易混词对比卡。
 - **高效刷词体验**：默认开启免拼写高频刷词模式（可选开启拼写）、图书馆静音模式、考研倒计时配速、必考词优先出词、4 层瞬时图片缓存与 FSRS-6 间隔复习。
 - **Android App (TWA)**：`public/resources/VisualVocab-1.1.0.apk`（包名 `com.njl.visualvocab`，`versionCode 2`，`versionName 1.1.0`，SHA-256 `2803035861a6d2175e788b409925a4c5d3304d7f5abcc50b6d54cc005d7091d6`），已配齐 `https://njl719.github.io/.well-known/assetlinks.json` 全屏验证，支持从旧版 `1.0.0` 无缝覆盖升级。
 - **本地优先存储**：学习记录默认保存在本地浏览器与 IndexedDB，可随时导出/导入 JSON 备份。
