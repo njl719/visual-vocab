@@ -1,6 +1,6 @@
 // 词光 Visual Vocab service worker
 // 仅缓存公开静态资源；账号进度与认证/API 响应永不进入 Cache Storage。
-const VERSION = "vv-9";
+const VERSION = "vv-10";
 const SHELL_CACHE = VERSION + "-shell";
 const MEDIA_CACHE = VERSION + "-media";
 const LOCAL_CACHE = VERSION + "-local";
@@ -33,8 +33,8 @@ async function precacheShell() {
 
   try {
     const response = await fetch(indexUrl.href, { cache: "reload" });
-    if (response.ok) {
-      await cache.put(indexUrl.href, response.clone());
+    if (response.status === 200) {
+      await safeCachePut(cache, indexUrl.href, response.clone());
       const html = await response.text();
       for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) {
         const asset = new URL(match[1], indexUrl.href);
@@ -49,8 +49,8 @@ async function precacheShell() {
 
   try {
     const manifestRes = await fetch(shellAssetsUrl.href, { cache: "reload" });
-    if (manifestRes.ok) {
-      await cache.put(shellAssetsUrl.href, manifestRes.clone());
+    if (manifestRes.status === 200) {
+      await safeCachePut(cache, shellAssetsUrl.href, manifestRes.clone());
       const data = await manifestRes.json();
       if (data && Array.isArray(data.assets)) {
         for (const rel of data.assets) {
@@ -70,7 +70,7 @@ async function precacheShell() {
     [...new Set(urls)].map(async (url) => {
       if (await cache.match(url)) return;
       const response = await fetch(url);
-      if (response.ok) await cache.put(url, response.clone());
+      if (response.status === 200) await safeCachePut(cache, url, response.clone());
     }),
   );
 }
@@ -99,7 +99,7 @@ async function cacheFirst(request, cacheName) {
   const hit = await cache.match(request);
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.ok) await cache.put(request, response.clone());
+  if (response.status === 200) await safeCachePut(cache, request, response.clone());
   return response;
 }
 
@@ -107,7 +107,7 @@ async function networkFirst(request, cacheName, fallbackPath) {
   const cache = await caches.open(cacheName);
   try {
     const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
+    if (response.status === 200) await safeCachePut(cache, request, response.clone());
     return response;
   } catch {
     const hit = (await cache.match(request)) || (fallbackPath && (await cache.match(fallbackPath)));
@@ -121,7 +121,7 @@ async function staleWhileRevalidate(request, cacheName) {
   const hit = await cache.match(request);
   const refresh = fetch(request)
     .then(async (response) => {
-      if (response.ok) await cache.put(request, response.clone());
+      if (response.status === 200) await safeCachePut(cache, request, response.clone());
       return response;
     })
     .catch(() => {
@@ -131,19 +131,112 @@ async function staleWhileRevalidate(request, cacheName) {
   return hit || refresh;
 }
 
+function canonicalMediaCacheKey(requestUrl) {
+  const url = new URL(requestUrl);
+  // Share immutable pinned Word Atlas media across jsDelivr mirrors (cdn / gcore / fastly)
+  // so files fetched from gcore hit cache offline even when requested via cdn after reload.
+  if (TRUSTED_MEDIA_HOSTS.has(url.hostname) && url.pathname.includes("/word-atlas@")) {
+    return new Request(`https://cdn.jsdelivr.net${url.pathname}`, { method: "GET" });
+  }
+  return new Request(url.href, { method: "GET" });
+}
+
+async function safeCachePut(cache, requestOrKey, response, maxEntries) {
+  try {
+    await cache.put(requestOrKey, response);
+    if (typeof maxEntries === "number") {
+      // Periodically trim oldest entries to keep mobile Cache Storage well within quota.
+      const keys = await cache.keys();
+      if (keys.length > maxEntries) {
+        const drop = keys.length - Math.floor(maxEntries * 0.85);
+        await Promise.all(keys.slice(0, drop).map((k) => cache.delete(k)));
+      }
+    }
+  } catch {
+    // Never let Cache Storage quota or partial-response errors break live media fetches.
+  }
+}
+
+async function buildRangeResponse(fullResponse, rangeHeader) {
+  const buf = await fullResponse.arrayBuffer();
+  const total = buf.byteLength;
+  const headers = new Headers(fullResponse.headers);
+  // arrayBuffer() already decoded transport compression; keeping Content-Encoding breaks media decoders.
+  headers.delete("Content-Encoding");
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(String(rangeHeader || "").trim());
+  if (!match || total === 0 || (!match[1] && !match[2])) {
+    headers.set("Content-Length", String(total));
+    headers.set("Accept-Ranges", "bytes");
+    return new Response(buf, { status: 200, headers });
+  }
+  let start = match[1] ? Number.parseInt(match[1], 10) : 0;
+  let end = match[2] ? Number.parseInt(match[2], 10) : total - 1;
+  if (!match[1] && match[2]) {
+    const suffix = Number.parseInt(match[2], 10);
+    start = Math.max(0, total - suffix);
+    end = total - 1;
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || end < start) {
+    return new Response(null, {
+      status: 416,
+      statusText: "Range Not Satisfiable",
+      headers: { "Content-Range": `bytes */${total}` },
+    });
+  }
+  end = Math.min(end, total - 1);
+  const sliced = buf.slice(start, end + 1);
+  headers.set("Content-Range", `bytes ${start}-${end}/${total}`);
+  headers.set("Content-Length", String(sliced.byteLength));
+  headers.set("Accept-Ranges", "bytes");
+  return new Response(sliced, {
+    status: 206,
+    statusText: "Partial Content",
+    headers,
+  });
+}
+
+async function handleAudioRequest(request, cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const cacheKey = canonicalMediaCacheKey(request.url);
+  const rangeHeader = request.headers.get("range");
+  const hit = await cache.match(cacheKey);
+  if (hit && hit.status === 200) {
+    return rangeHeader ? await buildRangeResponse(hit.clone(), rangeHeader) : hit;
+  }
+  const url = new URL(request.url);
+  const isCrossOrigin = url.origin !== self.location.origin;
+  const isTrustedCorsHost = TRUSTED_MEDIA_HOSTS.has(url.hostname);
+  try {
+    // Request a full HTTP 200 response (avoiding HTTP 206 which throws TypeError in Cache.put)
+    // and slice to HTTP 206 when the <audio> element requested a byte range.
+    const fullRes = await fetch(
+      request.url,
+      isCrossOrigin ? { mode: "cors", credentials: "omit" } : { credentials: "same-origin" },
+    );
+    if (fullRes.status === 200) {
+      await safeCachePut(cache, cacheKey, fullRes.clone(), maxEntries);
+      return rangeHeader ? await buildRangeResponse(fullRes, rangeHeader) : fullRes;
+    }
+    return fullRes;
+  } catch (err) {
+    // Trusted jsDelivr mirrors always send CORS headers; a fetch rejection means network/offline failure.
+    // Never double-fetch a dead CDN mirror.
+    if (isTrustedCorsHost || !isCrossOrigin || request.signal?.aborted) {
+      throw err;
+    }
+    return await fetch(request);
+  }
+}
+
 async function cacheFirstBounded(request, cacheName, maxEntries) {
   const cache = await caches.open(cacheName);
-  const hit = await cache.match(request);
+  const cacheKey = canonicalMediaCacheKey(request.url);
+  const hit = (await cache.match(cacheKey)) || (await cache.match(request));
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.ok || response.type === "opaque") {
-    await cache.put(request, response.clone());
-    // Periodically trim oldest entries to keep mobile Cache Storage well within quota.
-    const keys = await cache.keys();
-    if (keys.length > maxEntries) {
-      const drop = keys.length - Math.floor(maxEntries * 0.85);
-      await Promise.all(keys.slice(0, drop).map((k) => cache.delete(k)));
-    }
+  // Never pass HTTP 206 Partial Content to Cache.put (throws TypeError in Chromium/Safari).
+  if (response.status === 200 || response.type === "opaque") {
+    await safeCachePut(cache, cacheKey, response.clone(), maxEntries);
   }
   return response;
 }
@@ -159,7 +252,11 @@ self.addEventListener("fetch", (event) => {
       url.pathname.includes("/word-atlas@") &&
       /\.(webp|mp3|png|jpg|jpeg)$/i.test(url.pathname)
     ) {
-      event.respondWith(cacheFirstBounded(request, MEDIA_CACHE, MAX_MEDIA_ENTRIES));
+      if (/\.mp3$/i.test(url.pathname)) {
+        event.respondWith(handleAudioRequest(request, MEDIA_CACHE, MAX_MEDIA_ENTRIES));
+      } else {
+        event.respondWith(cacheFirstBounded(request, MEDIA_CACHE, MAX_MEDIA_ENTRIES));
+      }
     }
     return;
   }
@@ -180,10 +277,18 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (
+    relPath.startsWith("/atlas/audio/") ||
+    relPath.startsWith("/local/audio/") ||
+    relPath.startsWith("/sfx/") && /\.mp3$/i.test(relPath) ||
+    (relPath.startsWith("/public-media/") && /\.mp3$/i.test(relPath))
+  ) {
+    event.respondWith(handleAudioRequest(request, MEDIA_CACHE, MAX_MEDIA_ENTRIES));
+    return;
+  }
+  if (
     relPath.startsWith("/atlas/") ||
     relPath.startsWith("/public-media/") ||
-    relPath.startsWith("/local/visual-approved/") ||
-    relPath.startsWith("/local/audio/")
+    relPath.startsWith("/local/visual-approved/")
   ) {
     event.respondWith(cacheFirstBounded(request, MEDIA_CACHE, MAX_MEDIA_ENTRIES));
     return;
