@@ -101,6 +101,8 @@ test("lowerLeadingCapital preserves proper names and titles while lowercasing co
   assert.equal(lowerLeadingCapital("Policymakers must address structural risks."), "policymakers must address structural risks.");
   assert.equal(lowerLeadingCapital("In China, transit investment grew rapidly."), "in China, transit investment grew rapidly.");
   assert.equal(lowerLeadingCapital("Modern cities face rising energy costs."), "modern cities face rising energy costs.");
+  assert.equal(lowerLeadingCapital("Investment in agricultural research can yield gains."), "investment in agricultural research can yield gains.");
+  assert.equal(lowerLeadingCapital("Behavioral economists observe systematic bias."), "behavioral economists observe systematic bias.");
 });
 
 test("vowel-initial adjective fallback never emits 'a <vowel>' and conciseGloss trims multi-sense distractors", () => {
@@ -126,4 +128,24 @@ test("vowel-initial adjective fallback never emits 'a <vowel>' and conciseGloss 
   assert.equal(conciseGloss("interj., n. 再见；告别", 20), "interj., n. 再见；告别");
   assert.equal(conciseGloss("adj. / n. 具体的；混凝土", 20), "adj./n. 具体的；混凝土");
   assert.equal(conciseGloss("v. rely on/upon somebody/something：依赖；依靠", 20), "v. 依赖；依靠");
+});
+
+test("generateMicroReading strictly prefers exam-register sentences over everyday ex[0] across all seeds", () => {
+  const fabric = makeEntry("w-fabric", "fabric", "n.", "社会结构；织物", [
+    {
+      en: "This cotton fabric feels soft and breathable against the skin.",
+      zh: "这种纯棉面料贴身柔软透气。",
+    },
+    {
+      en: "Hard economic times often reshape our shared social fabric.",
+      zh: "艰难的经济时期往往会重塑我们共同的社会结构。",
+    },
+  ]);
+  for (let seed = 0; seed < 12; seed++) {
+    const passage = generateMicroReading([fabric], { seed });
+    assert.ok(passage);
+    const fullEn = passage.paragraphs.map((p) => p.en).join(" ");
+    assert.ok(!/cotton fabric/i.test(fullEn), `Seed ${seed} leaked everyday ex[0] into Kaoyan micro-reading: ${fullEn}`);
+    assert.ok(/social fabric/i.test(fullEn), `Seed ${seed} should use exam-register ex[1]: ${fullEn}`);
+  }
 });

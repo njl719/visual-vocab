@@ -14,18 +14,21 @@ A visual vocabulary learning app built around illustrated word cards, active rec
 
 - **Public web app**: <https://njl719.github.io/visual-vocab/> (no login required, instant access to all **6,529** words).
 - **Full visual, audio & study coverage**: **6,529 / 6,529** illustrated words (`100` sample-pack WebPs + `3,737` CC BY 4.0 Word Atlas WebPs + `2,692` curated/project-authored 512×512 WebPs; by origin: `3,788` Word Atlas + `196` open-license photos + `2,545` project-original artworks), **6,529 / 6,529** UK & US pronunciations (`4,879` Word Atlas + `1,650` local supplement), **13,058** bilingual example sentences, 100% collocation/mnemonic/exam-note enrichment, and 280 confusable-word comparison sets.
-- **Fast active-recall UX**: default no-spelling high-throughput study mode (optional spelling toggle), library mute mode, exam countdown pacing, required-word priority, 4-tier instant image caching, multi-mirror audio failover, and FSRS-6 spaced repetition.
+- **Kaoyan Tier-1 study workflow (vv-12)**:
+  - **Exam-register contexts + post-session micro-reading**: **1,030** polysemy (`熟词僻义`) alerts and 144 curated high-frequency exam-context entries; after every session, automatically weaves just-studied words into a ~150-word academic micro-reading passage with clickable inline glosses, bilingual toggle, TTS audio, and 2 context self-checks.
+  - **Targeted stubborn drills + anti-avalanche personal FSRS-6**: auto-curated drills for repeatedly missed words, 280 confusable pairs, and polysemy traps; daily review cap & one-click overdue smoothing without mutating FSRS stability/difficulty history, plus local 21-weight FSRS-6 personal parameter calibration from historical review logs.
+  - **Custom wordbook + zero-login sync + iOS wrapper**: single/batch import of exam reading vocabulary (auto-matching the 6,529-word catalog and creating custom FSRS cards for out-of-catalog words/phrases); zero-login cross-device sync via **Sync Code (`VVSYNC1:`)**, **GitHub Secret Gist**, or **WebDAV**; persistent storage prompt, recurring `.ics` Apple Calendar reminders, and turnkey [Capacitor iOS packaging guide](docs/IOS_CAPACITOR_GUIDE.md).
 - **Android App (TWA)**: `public/resources/VisualVocab-1.1.0.apk` (`com.njl.visualvocab`, `versionCode 2`, `versionName 1.1.0`, SHA-256 `2803035861a6d2175e788b409925a4c5d3304d7f5abcc50b6d54cc005d7091d6`), paired with `https://njl719.github.io/.well-known/assetlinks.json` for fullscreen Digital Asset Links verification and seamless upgrade from `1.0.0`.
-- **Local-first storage**: learning progress is stored locally in browser storage and IndexedDB, with one-click JSON backup export/import.
+- **Local-first storage**: learning progress is stored locally in browser storage and IndexedDB, with zero-login cross-device merge (Sync Code / GitHub Gist / WebDAV) and JSON backup export/import.
 
 ## Core features
 
-- Daily new words and due reviews scheduled with `ts-fsrs` (FSRS-6).
-- Active-recall exercises: meaning selection, illustrated cloze, image-only recall, listening recognition, and optional spelling.
-- UK and US pronunciation, example audio, word families, collocations, synonyms, and antonyms.
-- First-attempt accuracy tracking; follow-up drills do not inflate scores.
-- Local-first progress with JSON export/import and optional authenticated cloud sync.
-- Responsive desktop & mobile PWA with offline Service Worker caching and Android Trusted Web Activity (TWA) packaging.
+- Daily new words and due reviews scheduled with `ts-fsrs` (FSRS-6), including anti-avalanche review caps, one-click backlog smoothing, and personal FSRS-6 parameter calibration.
+- Active-recall exercises: meaning selection, illustrated cloze, image-only recall, listening recognition, and optional spelling (with default no-spelling fast mode and library mute mode).
+- Polysemy (`熟词僻义`) badges, exam-register sentences, and post-session ~150-word academic micro-reading passages with interactive highlights and context checks.
+- Targeted drills (stubborn mistakes, confusable pairs, polysemy) and a custom wordbook with batch paste import directly into FSRS and Atlas.
+- UK and US pronunciation, example audio, word families, collocations, synonyms, and antonyms; honest first-attempt accuracy scoring.
+- Zero-login cross-device sync (Sync Code / GitHub Secret Gist / WebDAV), JSON backup, offline Service Worker PWA, iPhone `.ics` reminders, [Capacitor iOS guide](docs/IOS_CAPACITOR_GUIDE.md), and Android TWA packaging.
 - Image-quality feedback and local QA audit workflow; pending, held, or unmatched images are never promoted as approved learning assets.
 
 ## Datasets and licenses

@@ -3290,6 +3290,12 @@ button.confuse-card:hover {
     flex: 0 0 auto;
     min-width: 260px;
   }
+  .learn-actions .intro-rating-actions {
+    flex: 0 1 460px;
+  }
+  .learn-actions .intro-rating-actions .btn {
+    min-width: 0;
+  }
   .hint-keys {
     display: inline-flex;
     order: -1;
@@ -4692,7 +4698,14 @@ a:hover .mark-needle,
 @media (max-width: 559px) {
   .intro .entry-art .illo,
   .sheet .entry-art .illo {
+    aspect-ratio: 1;
+    max-width: 280px;
+    margin: 0 auto;
+  }
+  .intro .entry-art .illo[data-orient="landscape"],
+  .sheet .entry-art .illo[data-orient="landscape"] {
     aspect-ratio: 4 / 3;
+    max-width: 100%;
   }
   .entry {
     gap: 16px;
