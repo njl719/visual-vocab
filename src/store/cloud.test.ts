@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mergeProgress } from "./cloud";
+import { createCustomWord } from "./customWords";
 import { emptyProgress, type Progress } from "./store";
 import type { CardState } from "./srs";
 
@@ -88,4 +89,53 @@ test("resetEpoch prevents stale remote cards/bookmarks/mistakes from resurrectin
   assert.deepEqual(merged.bookmarks, []);
   assert.deepEqual(merged.mistakes, []);
   assert.equal(merged.resetEpoch, 5000);
+});
+
+test("mergeProgress honors customWordUpdatedAt deletion tombstones and scrubs deleted custom words from sessions", () => {
+  const cw = createCustomWord({ word: "paradigm", pos: "n.", zh: "范式" }, 1000)!;
+  const deviceWithWord: Progress = {
+    ...emptyProgress("ds"),
+    customWords: [cw],
+    customWordUpdatedAt: { [cw.id]: 1000 },
+    cards: { [cw.id]: makeCard(2, 1200), keep1: makeCard(1, 1200) },
+    cardUpdatedAt: { [cw.id]: 1200, keep1: 1200 },
+    bookmarks: [cw.id, "keep1"],
+    bookmarkUpdatedAt: { [cw.id]: 1100, keep1: 1100 },
+    mistakes: [cw.id, "keep1"],
+    mistakeUpdatedAt: { [cw.id]: 1200, keep1: 1200 },
+    session: {
+      id: "s-cw",
+      started: 1500,
+      steps: [
+        { id: cw.id, kind: "intro" },
+        { id: "keep1", kind: "meaning", options: ["keep1", cw.id, "keep2"] },
+      ],
+      index: 0,
+      graded: {},
+      newIds: [cw.id],
+      reviewIds: ["keep1"],
+    },
+    updatedAt: 1500,
+  };
+  const deviceDeletedWord: Progress = {
+    ...emptyProgress("ds"),
+    customWords: [],
+    customWordUpdatedAt: { [cw.id]: 3000 },
+    updatedAt: 3000,
+  };
+
+  for (const merged of [
+    mergeProgress(deviceWithWord, deviceDeletedWord),
+    mergeProgress(deviceDeletedWord, deviceWithWord),
+  ]) {
+    assert.deepEqual(merged.customWords, []);
+    assert.equal(merged.customWordUpdatedAt?.[cw.id], 3000);
+    assert.equal(merged.cards[cw.id], undefined);
+    assert.ok(merged.cards.keep1);
+    assert.ok(!merged.bookmarks.includes(cw.id));
+    assert.ok(!merged.mistakes.includes(cw.id));
+    assert.ok(merged.session);
+    assert.deepEqual(merged.session.steps, [{ id: "keep1", kind: "meaning", options: ["keep1", "keep2"] }]);
+    assert.equal(merged.session.index, 0);
+  }
 });

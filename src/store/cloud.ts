@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api, auth } from "@appdeploy/client";
-import { emptyProgress, sanitizeProgress, sanitizeSettings, store, type Progress, type Settings } from "./store";
+import { isCustomWordId } from "./customWords";
+import { emptyProgress, pruneSessionMissingWords, sanitizeProgress, sanitizeSettings, store, type Progress, type Settings } from "./store";
 
 export interface CloudUser {
   userId: string;
@@ -224,14 +225,68 @@ export function mergeProgress(local: Progress, remote: Progress): Progress {
     typing.set(item.at + ":" + item.mode, item);
   }
 
+  // Merge compact FSRS review logs commutatively, deduplicated by timestamp + word id.
+  const reviewLogMap = new Map<string, NonNullable<Progress["reviewLogs"]>[number]>();
+  for (const log of [...(local.reviewLogs ?? []), ...(remote.reviewLogs ?? [])]) {
+    if (log.at < epoch) continue;
+    reviewLogMap.set(`${log.at}:${log.id}`, log);
+  }
+  const reviewLogs = [...reviewLogMap.values()]
+    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+    .slice(-5000);
+
+  // Merge custom words using independent mutation/deletion timestamps so deletions propagate cleanly.
+  const lCustomMap = new Map((local.customWords ?? []).map((w) => [w.id, w]));
+  const rCustomMap = new Map((remote.customWords ?? []).map((w) => [w.id, w]));
+  const customIds = new Set([
+    ...lCustomMap.keys(),
+    ...rCustomMap.keys(),
+    ...Object.keys(local.customWordUpdatedAt ?? {}),
+    ...Object.keys(remote.customWordUpdatedAt ?? {}),
+  ]);
+  const mergedCustomWords: NonNullable<Progress["customWords"]> = [];
+  const customWordUpdatedAt: Record<string, number> = {};
+  for (const cid of customIds) {
+    const rawLAt = local.customWordUpdatedAt?.[cid] ?? lCustomMap.get(cid)?.updatedAt ?? 0;
+    const rawRAt = remote.customWordUpdatedAt?.[cid] ?? rCustomMap.get(cid)?.updatedAt ?? 0;
+    const lValid = !(localStale && rawLAt < epoch);
+    const rValid = !(remoteStale && rawRAt < epoch);
+    const lAt = lValid ? rawLAt : 0;
+    const rAt = rValid ? rawRAt : 0;
+    const lItem = lValid ? lCustomMap.get(cid) : undefined;
+    const rItem = rValid ? rCustomMap.get(cid) : undefined;
+    if (rAt > lAt) {
+      if (rItem) mergedCustomWords.push(rItem);
+      if (rAt) customWordUpdatedAt[cid] = rAt;
+    } else if (lAt > rAt) {
+      if (lItem) mergedCustomWords.push(lItem);
+      if (lAt) customWordUpdatedAt[cid] = lAt;
+    } else {
+      const pick = lItem ?? rItem;
+      if (pick) mergedCustomWords.push(pick);
+      if (lAt) customWordUpdatedAt[cid] = lAt;
+    }
+  }
+  mergedCustomWords.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
+  const keptCustomIds = new Set(mergedCustomWords.map((w) => w.id));
+  for (const cid of customIds) {
+    if (!keptCustomIds.has(cid)) {
+      delete cards[cid];
+      bookmarks.delete(cid);
+      delete imageFeedback[cid];
+    }
+  }
+
   // Deterministic, commutative newest-first mistake list capped at 300.
   const mistakeTimes = new Map<string, number>();
   local.mistakes.forEach((id, idx) => {
+    if (isCustomWordId(id) && !keptCustomIds.has(id)) return;
     const at = mistakeAt(local, id, idx);
     if (localStale && at < epoch) return;
     mistakeTimes.set(id, Math.max(mistakeTimes.get(id) ?? 0, at));
   });
   remote.mistakes.forEach((id, idx) => {
+    if (isCustomWordId(id) && !keptCustomIds.has(id)) return;
     const at = mistakeAt(remote, id, idx);
     if (remoteStale && at < epoch) return;
     mistakeTimes.set(id, Math.max(mistakeTimes.get(id) ?? 0, at));
@@ -253,6 +308,7 @@ export function mergeProgress(local: Progress, remote: Progress): Progress {
     rSession.started > session.started ||
     (rSession.id === session.id && rSession.index > session.index)
   ))) session = rSession;
+  session = pruneSessionMissingWords(session, (id) => !isCustomWordId(id) || keptCustomIds.has(id));
 
   return {
     ...local,
@@ -264,6 +320,9 @@ export function mergeProgress(local: Progress, remote: Progress): Progress {
     bookmarkUpdatedAt,
     feedbackUpdatedAt,
     mistakeUpdatedAt,
+    reviewLogs,
+    customWords: mergedCustomWords.slice(0, 2000),
+    customWordUpdatedAt,
     resetEpoch: epoch,
     days,
     typing: [...typing.values()].sort((a, b) => a.at - b.at).slice(-500),

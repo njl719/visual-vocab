@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  addBookmarksBatch,
   defaultSettings,
   exportBackup,
   importBackup,
   progressStorageKey,
+  pruneSessionMissingWords,
+  removeCustomWord,
   resetProgress,
   sanitizeProgress,
   sanitizeSettings,
   store,
   toggleBookmark,
+  upsertCustomWord,
 } from "./store";
 
-const card = { due: 1, s: 2, d: 5, el: 0, sd: 1, ls: 0, reps: 1, lapses: 0, st: 2, seen: 1 };
+const card = { due: 1, s: 2, d: 5, el: 0, sd: 1, ls: 0, reps: 1, lapses: 0, st: 2 as const, seen: 1 };
 
 test("keeps valid progress and drops malformed records", () => {
   const p = sanitizeProgress(
@@ -139,4 +143,126 @@ test("importBackup rolls back atomically on storage quota failure and resetProgr
   resetProgress();
   assert.deepEqual(store.get().progress.bookmarks, []);
   assert.ok((store.get().progress.resetEpoch ?? 0) > prevEpoch);
+});
+
+test("removeCustomWord scrubs active session steps, drops <2-option quizzes, adjusts index, and nulls empty sessions", () => {
+  installMemoryLocalStorage();
+  store.useDataset("ds-cw-sess", "u-sess");
+  const cw = upsertCustomWord({ word: "ephemeral", pos: "adj.", zh: "短暂的" })!;
+  toggleBookmark(cw.id);
+
+  // Case 1: Mixed session where cw appears before current index, at current index, as a 2-option distractor, and as a 3-option distractor
+  store.progress((p) => ({
+    ...p,
+    cards: { ...p.cards, [cw.id]: card },
+    mistakes: [cw.id, "w2"],
+    imageFeedback: { [cw.id]: "clear", w2: "clear" },
+    session: {
+      id: "s-mix",
+      started: 1000,
+      steps: [
+        { id: cw.id, kind: "intro" },
+        { id: "w2", kind: "intro" },
+        { id: cw.id, kind: "meaning", options: [cw.id, "w2", "w3"] },
+        { id: "w2", kind: "meaning", options: ["w2", cw.id] }, // becomes <2 options -> must drop
+        { id: "w3", kind: "meaning", options: ["w3", cw.id, "w2"] }, // keeps [w3, w2]
+      ],
+      index: 2,
+      graded: { [cw.id]: 3, w2: 3 },
+      selfRated: { [cw.id]: "known", w2: "forgot" },
+      newIds: [cw.id, "w2"],
+      reviewIds: ["w3"],
+      pending: { correct: true, value: cw.id },
+    },
+  }));
+
+  removeCustomWord(cw.id);
+  const p1 = store.get().progress;
+  assert.equal((p1.customWords ?? []).length, 0);
+  assert.equal(p1.cards[cw.id], undefined);
+  assert.equal(p1.imageFeedback[cw.id], undefined);
+  assert.ok(!p1.bookmarks.includes(cw.id));
+  assert.ok(!p1.mistakes.includes(cw.id));
+  assert.ok(p1.session);
+  assert.deepEqual(
+    p1.session.steps,
+    [
+      { id: "w2", kind: "intro" },
+      { id: "w3", kind: "meaning", options: ["w3", "w2"] },
+    ],
+  );
+  // One step before index 2 was removed (index 0), so index shifts from 2 -> 1 (pointing to w3, not out-of-bounds).
+  assert.equal(p1.session.index, 1);
+  assert.equal(p1.session.pending, undefined);
+  assert.deepEqual(p1.session.newIds, ["w2"]);
+  assert.equal(p1.session.graded[cw.id], undefined);
+  assert.deepEqual(p1.session.selfRated, { w2: "forgot" });
+
+  // Case 2: Custom-only session becomes null when the only custom word is deleted
+  const cw2 = upsertCustomWord({ word: "ubiquitous", pos: "adj.", zh: "无处不在的" })!;
+  store.progress((p) => ({
+    ...p,
+    session: {
+      id: "s-only",
+      started: 2000,
+      steps: [{ id: cw2.id, kind: "intro" }],
+      index: 0,
+      graded: {},
+      newIds: [cw2.id],
+      reviewIds: [],
+    },
+  }));
+  removeCustomWord(cw2.id);
+  assert.equal(store.get().progress.session, null);
+
+  // Case 3: Deleting all remaining unvisited steps marks the session finished instead of 0-steps-left active
+  const finished = pruneSessionMissingWords(
+    {
+      id: "s-tail",
+      started: 3000,
+      steps: [
+        { id: "w1", kind: "intro" },
+        { id: "cw-gone", kind: "intro" },
+      ],
+      index: 1,
+      graded: { w1: 3 },
+      newIds: ["w1", "cw-gone"],
+      reviewIds: [],
+    },
+    (id) => id !== "cw-gone",
+  );
+  assert.ok(finished);
+  assert.equal(finished.steps.length, 1);
+  assert.equal(finished.index, 1);
+  assert.ok(typeof finished.finished === "number");
+
+  // Case 4: Choice step with missing/undefined options must be dropped so Quiz never deadlocks on a spinner
+  const malformedOnly = pruneSessionMissingWords(
+    {
+      id: "s-bad-opts",
+      started: 4000,
+      steps: [{ id: "w1", kind: "meaning" }],
+      index: 0,
+      graded: {},
+      newIds: ["w1"],
+      reviewIds: [],
+    },
+    () => true,
+  );
+  assert.equal(malformedOnly, null);
+});
+
+test("upsertCustomWord deduplicates case-insensitively in place and addBookmarksBatch batches unique IDs", () => {
+  installMemoryLocalStorage();
+  store.useDataset("ds-cw-dedup", "u-dedup");
+  const first = upsertCustomWord({ word: "ephemeral", pos: "adj.", zh: "短暂的" })!;
+  const second = upsertCustomWord({ word: "Ephemeral", pos: "adj.", zh: "转瞬即逝的" })!;
+  assert.equal(second.id, first.id);
+  assert.equal(second.createdAt, first.createdAt);
+  assert.equal(second.zh, "转瞬即逝的");
+  assert.equal((store.get().progress.customWords ?? []).length, 1);
+
+  addBookmarksBatch(["w1", "w2", "w1", "w3"]);
+  addBookmarksBatch(["w2", "w4"]);
+  assert.deepEqual(store.get().progress.bookmarks, ["w4", "w1", "w2", "w3"]);
 });

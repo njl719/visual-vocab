@@ -1,18 +1,21 @@
-import { ArrowRight, Flame, Keyboard, Sparkles } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { ArrowRight, BookPlus, Flame, Keyboard, ShieldAlert, Sparkles, Target } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import { go, openWord } from "../lib/router";
 import { unlockAudio } from "../lib/audio";
 import { cue } from "../lib/sound";
 import { mediaUrl } from "../lib/media";
 import { hashSeed } from "../lib/text";
-import { buildSession, masteredCount, todayPlan } from "../store/session";
+import { analyzeDrills, buildDrillSession, type DrillKind } from "../store/drills";
+import { applySmoothBacklog, buildSession, masteredCount, todayPlan } from "../store/session";
 import { isMastered } from "../store/srs";
 import { dayKey, store, useStore } from "../store/store";
 import { LazyGalaxy as Galaxy } from "../galaxy/LazyGalaxy";
+import { CustomWordModal } from "../ui/CustomWordModal";
 import { Highlight, Pronounce } from "../ui/EntryView";
 import { Illustration } from "../ui/Illustration";
 import { Ring } from "../ui/Ring";
+import { toast } from "../ui/Toast";
 
 function greeting(h: number) {
   if (h < 5) return "夜深了";
@@ -37,7 +40,9 @@ export function Today() {
   const atlas = useAtlas();
   const progress = useStore((s) => s.progress);
   const settings = useStore((s) => s.settings);
+  const [customModalOpen, setCustomModalOpen] = useState(false);
   const plan = useMemo(() => todayPlan(atlas, progress, settings), [atlas, progress, settings]);
+  const drills = useMemo(() => analyzeDrills(atlas, progress), [atlas, progress]);
   // Warm the first cards of today's journey so the session opens instantly.
   const firstIds = [...plan.due.slice(0, 4), ...plan.fresh.slice(0, 6)].join(",");
   useEffect(() => {
@@ -50,7 +55,8 @@ export function Today() {
   const streak = streakOf(progress.days);
   const active = progress.session && !progress.session.finished ? progress.session : null;
   const total = plan.due.length + plan.fresh.length;
-  const goal = settings.dailyNew + Math.min(plan.due.length, 60);
+  const reviewGoal = settings.dailyReviewCap > 0 ? Math.min(plan.due.length, settings.dailyReviewCap) : plan.due.length;
+  const goal = settings.dailyNew + reviewGoal;
   const doneToday = today?.r ?? 0;
 
   const start = (opts?: { reviewOnly?: boolean; extra?: number }) => {
@@ -63,6 +69,25 @@ export function Today() {
     }
     if (settings.sfx) void cue("start");
     go({ page: "learn" });
+  };
+
+  const startDrill = (kind: DrillKind) => {
+    unlockAudio();
+    const s = buildDrillSession(atlas, progress, settings, kind, 16);
+    if (!s || !s.steps.length) {
+      toast(kind === "leech" ? "目前还没有反复记错的顽固词，先按今日计划背词吧。" : "暂无可练词条。", "warn");
+      return;
+    }
+    store.progress((p) => ({ ...p, session: s }));
+    if (settings.sfx) void cue("start");
+    go({ page: "learn" });
+  };
+
+  const handleSmoothBacklog = () => {
+    const { moved, spreadDays } = applySmoothBacklog(atlas);
+    if (moved > 0) {
+      toast(`已将 ${moved} 个积压复习词平摊到未来 ${spreadDays} 天，FSRS 真实记忆间隔不受影响。`, "ok");
+    }
   };
 
   const week = Array.from({ length: 7 }, (_, i) => {
@@ -112,7 +137,16 @@ export function Today() {
                   </>
                 )}
               </h2>
-              <p className="journey-lede">约 {plan.minutes} 分钟。先温故，再知新。</p>
+              <p className="journey-lede">
+                约 {plan.minutes} 分钟。先温故，再知新。
+                {plan.backlogOverflow > 0 && (
+                  <>
+                    {" "}
+                    （共 {plan.allDueCount} 词到期，防雪崩上限已截流 {plan.backlogOverflow} 词
+                    {plan.throttledNew > 0 ? `并暂缓 ${plan.throttledNew} 个新词` : ""}）
+                  </>
+                )}
+              </p>
             </>
           ) : (
             <>
@@ -159,11 +193,81 @@ export function Today() {
               </button>
             )}
           </div>
+          {!active && plan.backlogOverflow > 0 && (
+            <div className="backlog-bar" role="status">
+              <div className="backlog-copy">
+                <ShieldAlert size={16} />
+                <span>
+                  断签防雪崩缓冲：已优先排入最易救回的 <b>{plan.due.length}</b> 词，其余 <b>{plan.backlogOverflow}</b> 词可一键平滑分摊至未来几天。
+                </span>
+              </div>
+              <button type="button" className="btn btn-glass backlog-btn" onClick={handleSmoothBacklog}>
+                平摊积压复习
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
       <div className="today-grid">
         <WordOfDay />
+
+        <section className="panel drills-panel">
+          <div className="panel-head">
+            <h3 className="eyebrow">
+              <Target size={13} /> 顽固词特训 &amp; 自由生词本
+            </h3>
+            <button type="button" className="link" onClick={() => setCustomModalOpen(true)}>
+              <BookPlus size={14} /> 导入真题生词（{(progress.customWords ?? []).length}）
+            </button>
+          </div>
+          <p className="muted drills-lede">自动聚合易错、易混与熟词僻义生成专项强化轮，结束即配 150 词考研微阅读。</p>
+          <div className="drill-cards">
+            <button
+              type="button"
+              className="drill-card"
+              onClick={() => startDrill("leech")}
+              disabled={drills.leechIds.length === 0}
+            >
+              <b>反复记错</b>
+              <strong>{drills.leechIds.length}</strong>
+              <small>{drills.leechIds.length ? "高遗忘顽固词回炉" : "暂无顽固错词"}</small>
+            </button>
+            <button
+              type="button"
+              className="drill-card"
+              onClick={() => startDrill("confusable")}
+              disabled={drills.confusableIds.length < 2}
+            >
+              <b>易混词辨析</b>
+              <strong>{Math.floor(drills.confusableIds.length / 2)} 组</strong>
+              <small>{drills.activeConfusablePairs ? `已命中 ${drills.activeConfusablePairs} 组词对` : "高频形近词成对特训"}</small>
+            </button>
+            <button
+              type="button"
+              className="drill-card"
+              onClick={() => startDrill("polysemy")}
+              disabled={drills.polysemyIds.length === 0}
+            >
+              <b>熟词僻义</b>
+              <strong>{drills.polysemyIds.length}</strong>
+              <small>{drills.activePolysemyCount ? `已学 ${drills.activePolysemyCount} 个考义词` : "考研高频多义专攻"}</small>
+            </button>
+          </div>
+          <div className="drill-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => startDrill("combined")}
+              disabled={drills.combinedIds.length === 0}
+            >
+              开始顽固词综合强化轮 <ArrowRight size={16} />
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setCustomModalOpen(true)}>
+              <BookPlus size={16} /> 自由生词本
+            </button>
+          </div>
+        </section>
 
         <section className="panel streak-panel">
           <div className="panel-head">
@@ -206,6 +310,7 @@ export function Today() {
         <GalaxyPanel learned={learned} total={atlas.count} />
         <Topics />
       </div>
+      <CustomWordModal open={customModalOpen} onClose={() => setCustomModalOpen(false)} />
     </div>
   );
 }

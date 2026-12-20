@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MEDIA, type Atlas, type WordRef } from "../atlas/types";
 import {
+  answer,
   convertSessionForPreferences,
   convertSessionToNoSpell,
   nextNew,
@@ -9,8 +10,11 @@ import {
   quizKind,
   recommendedDailyNew,
   setIntroRating,
+  smoothBacklogProgress,
+  todayPlan,
 } from "./session";
-import { defaultSettings, emptyProgress, type ActiveSession } from "./store";
+import { Rating } from "./srs";
+import { defaultSettings, emptyProgress, store, type ActiveSession } from "./store";
 
 function makeAtlas(): Atlas {
   const words: WordRef[] = Array.from({ length: 12 }, (_, idx) => ({
@@ -222,4 +226,136 @@ test("does not reorder a quiz block before its intro group is complete", () => {
   };
   const ordered = prioritizeForgottenQuizBlock(sessionWithBatch, 0);
   assert.deepEqual(ordered.steps, sessionWithBatch.steps);
+});
+
+test("anti-avalanche backlog protection caps daily reviews, throttles new words, and smooths excess without corrupting FSRS stability", () => {
+  const words: WordRef[] = Array.from({ length: 120 }, (_, idx) => ({
+    id: `w-${idx}`,
+    word: `word${idx}`,
+    zh: `n. 释义${idx}`,
+    ipa: "",
+    cefr: 1,
+    topic: 0,
+    media: MEDIA.uk,
+    order: idx,
+  }));
+  const atlas: Atlas = {
+    ...makeAtlas(),
+    count: words.length,
+    words,
+    byId: new Map(words.map((w) => [w.id, w])),
+    byWord: new Map(words.map((w) => [w.word, w])),
+  };
+  const now = Date.UTC(2026, 10, 15, 10, 0, 0);
+  const progress = emptyProgress("test");
+  // Simulate 90 overdue cards after a missed-streak break
+  for (let i = 0; i < 90; i++) {
+    progress.cards[`w-${i}`] = {
+      due: now - (i + 1) * 86_400_000,
+      s: 4 + (i % 6),
+      d: 5,
+      el: 2,
+      sd: 4,
+      ls: 0,
+      reps: 3,
+      lapses: 0,
+      st: 2,
+      last: now - (i + 5) * 86_400_000,
+      seen: now - 30 * 86_400_000,
+    };
+  }
+
+  const cappedSettings = { ...defaultSettings, dailyNew: 20, dailyReviewCap: 50, backlogProtection: true };
+  const plan = todayPlan(atlas, progress, cappedSettings, now);
+  assert.equal(plan.allDueCount, 90);
+  assert.equal(plan.due.length, 50);
+  assert.equal(plan.backlogOverflow, 40);
+  assert.equal(plan.backlogLevel, "heavy");
+  assert.equal(plan.fresh.length, 0, "heavy backlog (>= 1.5x cap) should pause new words automatically");
+  assert.equal(plan.throttledNew, 20);
+
+  // Smoothing excess overdue cards preserves s/d/reps/lapses/last while spreading excess due dates into future days
+  const smoothed = smoothBacklogProgress(progress, cappedSettings, now);
+  assert.equal(smoothed.moved, 40);
+  assert.ok(smoothed.spreadDays >= 2 && smoothed.spreadDays <= 7);
+  const planAfter = todayPlan(atlas, smoothed.progress, cappedSettings, now);
+  assert.equal(planAfter.allDueCount, 50);
+  assert.equal(planAfter.backlogOverflow, 0);
+  for (let i = 0; i < 90; i++) {
+    const before = progress.cards[`w-${i}`];
+    const after = smoothed.progress.cards[`w-${i}`];
+    assert.equal(after.s, before.s);
+    assert.equal(after.d, before.d);
+    assert.equal(after.reps, before.reps);
+    assert.equal(after.lapses, before.lapses);
+    assert.equal(after.last, before.last);
+  }
+
+  // Late-night study (01:30 local) must still schedule overflow starting tomorrow (next calendar day), not later the same day
+  const lateNight = new Date(2026, 10, 15, 1, 30, 0).getTime();
+  const lateProg = emptyProgress("test");
+  for (let i = 0; i < 65; i++) {
+    lateProg.cards[`w-${i}`] = {
+      due: lateNight - (i + 1) * 86_400_000,
+      s: 4,
+      d: 5,
+      el: 2,
+      sd: 4,
+      ls: 0,
+      reps: 2,
+      lapses: 0,
+      st: 2,
+      last: lateNight - 5 * 86_400_000,
+      seen: lateNight - 20 * 86_400_000,
+    };
+  }
+  const lateSmoothed = smoothBacklogProgress(lateProg, cappedSettings, lateNight, atlas);
+  assert.equal(lateSmoothed.moved, 15);
+  for (const [id, c] of Object.entries(lateSmoothed.progress.cards)) {
+    if (c.due !== lateProg.cards[id].due) {
+      const dueDate = new Date(c.due);
+      assert.ok(
+        dueDate.getDate() !== new Date(lateNight).getDate(),
+        `Expected overflow card ${id} rescheduled to a future calendar day, got ${dueDate.toISOString()}`,
+      );
+    }
+  }
+});
+
+test("answer retry in muteMode never inserts a listen step for imageless custom words", () => {
+  const atlas = makeAtlas();
+  const backing = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    value: {
+      get length() { return backing.size; },
+      clear() { backing.clear(); },
+      key(i: number) { return [...backing.keys()][i] ?? null; },
+      getItem(k: string) { return backing.get(k) ?? null; },
+      setItem(k: string, v: string) { backing.set(k, String(v)); },
+      removeItem(k: string) { backing.delete(k); },
+    },
+    configurable: true,
+    writable: true,
+  });
+  store.useDataset("test", "u-mute-retry");
+  store.settings({ muteMode: true, spell: false });
+  // w-1 has no image (MEDIA.uk only)
+  const step = { id: "w-1", kind: "meaning" as const, options: ["w-1", "w-2", "w-3", "w-4"] };
+  store.progress((p) => ({
+    ...p,
+    session: {
+      id: "s-mute-retry",
+      started: Date.now(),
+      steps: [step],
+      index: 0,
+      graded: {},
+      newIds: ["w-1"],
+      reviewIds: [],
+    },
+  }));
+  answer(atlas, step, false, Rating.Again, "w-2");
+  const steps = store.get().progress.session?.steps ?? [];
+  assert.equal(steps.length, 2);
+  assert.notEqual(steps[1].kind, "listen", "muteMode retry must never schedule a silent listen step");
+  assert.equal(steps[1].kind, "meaning");
 });
