@@ -50,9 +50,9 @@ export function buildImageCandidateUrls(primaryUrl: string | null | undefined, f
       const mirrors = WORD_ATLAS_MIRROR_BASES(ref, rel);
       const hosts: (keyof typeof mirrors)[] = [
         "cdn.jsdelivr.net",
+        "raw.githubusercontent.com",
         "gcore.jsdelivr.net",
         "fastly.jsdelivr.net",
-        "raw.githubusercontent.com",
       ];
       if (preferredImageMirrorHost && hosts.includes(preferredImageMirrorHost)) {
         push(mirrors[preferredImageMirrorHost]);
@@ -284,7 +284,7 @@ export function peekPackedMediaUrl(url: string | null | undefined): string | nul
 }
 
 const PACKED_ARCHIVE_TIMEOUT_MS = 22_000;
-const MAX_PACKED_CONCURRENT = 3;
+const MAX_PACKED_CONCURRENT = 6;
 let activePackedDownloads = 0;
 const packedWaitQueue: (() => void)[] = [];
 

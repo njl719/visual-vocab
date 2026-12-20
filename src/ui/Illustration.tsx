@@ -168,10 +168,10 @@ export function initialLoadState(key: string, candidates: readonly string[]): Lo
   };
 }
 
-/** Pure state transition when an <img> fails to load. */
-export function advanceLoadFailure(state: LoadState, candidates: readonly string[]): LoadState {
+/** Pure state transition when an <img> fails to load. Skip duplicate same-host retries when advancing across multi-mirror Word Atlas hosts (prevents double HTTP 403 storms). */
+export function advanceLoadFailure(state: LoadState, candidates: readonly string[], skipSameHostRetry = false): LoadState {
   const current = candidates[state.index];
-  if (current && isRetryableUrl(current) && state.retry < MAX_AUTO_RETRIES) {
+  if (!skipSameHostRetry && current && isRetryableUrl(current) && state.retry < MAX_AUTO_RETRIES) {
     return { ...state, retry: state.retry + 1, status: "loading" };
   }
   if (state.index + 1 < candidates.length) {
@@ -389,7 +389,9 @@ export function Illustration({
       retryTimer.current = null;
     }
     const base = loadState.key === sourceKey ? loadState : initialLoadState(sourceKey, candidates);
-    const next = advanceLoadFailure(base, candidates);
+    const currentUrl = candidates[base.index] ?? "";
+    const isMirroredAtlas = /word-atlas[@/]/i.test(currentUrl) && candidates.length > 1;
+    const next = advanceLoadFailure(base, candidates, isMirroredAtlas && base.index + 1 < candidates.length);
     if (next.status === "loading" && next.retry > base.retry) {
       // Short backoff before transient network retry so fast loops never thrash.
       retryTimer.current = window.setTimeout(() => {

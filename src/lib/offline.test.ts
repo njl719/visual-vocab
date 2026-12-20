@@ -62,6 +62,16 @@ test("public/sw.js handles HTTP 206 audio range requests safely without passing 
   );
 });
 
+test("public/sw.js includes raw.githubusercontent.com fallback for jsDelivr 50 MB HTTP 403 responses", () => {
+  const swPath = path.join(process.cwd(), "public", "sw.js");
+  const swText = fs.readFileSync(swPath, "utf8");
+  assert.match(swText, /function\s+wordAtlasRawFallbackUrl\s*\(/);
+  assert.match(swText, /function\s+fetchWordAtlasWithRawFallback\s*\(/);
+  assert.match(swText, /res\.status\s*===\s*403/);
+  assert.match(swText, /raw\.githubusercontent\.com\/designfuchen\/word-atlas\//);
+  assert.equal(SW_CACHE_VERSION, "vv-14");
+});
+
 test("formatStorageBytes formats KB, MB, and GB cleanly", () => {
   assert.equal(formatStorageBytes(undefined), null);
   assert.equal(formatStorageBytes(-1), null);

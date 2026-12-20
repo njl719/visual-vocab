@@ -1,4 +1,4 @@
-import { ArrowRight, BookPlus, Flame, Keyboard, ShieldAlert, Sparkles, Target } from "lucide-react";
+import { ArrowRight, BookOpen, BookPlus, Flame, Keyboard, Scale, ShieldAlert, Sliders, Sparkles, Target } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import { go, openWord } from "../lib/router";
@@ -208,6 +208,85 @@ export function Today() {
           )}
         </div>
       </section>
+
+      <nav className="kaoyan-dock" aria-label="考研核心专项入口">
+        <button
+          type="button"
+          className="dock-card is-ochre"
+          onClick={() => go({ page: "atlas", status: "polysemy" })}
+        >
+          <span className="dock-ico" aria-hidden="true">
+            <BookOpen size={18} />
+          </span>
+          <span className="dock-copy">
+            <b>熟词僻义</b>
+            <strong>{drills.polysemyIds.length.toLocaleString()}</strong>
+            <small>真题考义图鉴</small>
+          </span>
+          <ArrowRight className="dock-arrow" size={15} aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          className="dock-card is-terra"
+          onClick={() => startDrill("confusable")}
+        >
+          <span className="dock-ico" aria-hidden="true">
+            <Scale size={18} />
+          </span>
+          <span className="dock-copy">
+            <b>易混词辨析</b>
+            <strong>
+              {Math.floor(drills.confusableIds.length / 2).toLocaleString()}
+              <em>组</em>
+            </strong>
+            <small>形近词成对特训</small>
+          </span>
+          <ArrowRight className="dock-arrow" size={15} aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          className="dock-card is-sage"
+          onClick={() => setCustomModalOpen(true)}
+        >
+          <span className="dock-ico" aria-hidden="true">
+            <BookPlus size={18} />
+          </span>
+          <span className="dock-copy">
+            <b>自由生词本</b>
+            <strong>
+              {(progress.customWords ?? []).length > 0
+                ? (progress.customWords ?? []).length.toLocaleString()
+                : "导入"}
+              {(progress.customWords ?? []).length > 0 && <em>词</em>}
+            </strong>
+            <small>粘贴文章一键入库</small>
+          </span>
+          <ArrowRight className="dock-arrow" size={15} aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          className="dock-card is-sky"
+          onClick={() => go({ page: "me" })}
+        >
+          <span className="dock-ico" aria-hidden="true">
+            <Sliders size={18} />
+          </span>
+          <span className="dock-copy">
+            <b>FSRS 参数校准</b>
+            <strong>
+              {settings.fsrsWeights
+                ? "已校准"
+                : (progress.reviewLogs ?? []).length.toLocaleString()}
+              {!settings.fsrsWeights && <em>条</em>}
+            </strong>
+            <small>遗忘曲线与同步</small>
+          </span>
+          <ArrowRight className="dock-arrow" size={15} aria-hidden="true" />
+        </button>
+      </nav>
 
       <div className="today-grid">
         <WordOfDay />

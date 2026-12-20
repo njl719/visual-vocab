@@ -76,6 +76,17 @@ test("state machine retries transient HTTP errors, steps to fallbackSrc, and res
   const b1 = advanceLoadFailure(b0, blobOnly);
   assert.equal(b1.status, "error");
 
+  // Skipping same-host retry immediately advances across multi-mirror Word Atlas hosts (no double HTTP 403).
+  const multiHost = [
+    "https://cdn.jsdelivr.net/gh/designfuchen/word-atlas@abc/public/atlas/thumb/rake.webp",
+    "https://raw.githubusercontent.com/designfuchen/word-atlas/abc/public/atlas/thumb/rake.webp",
+  ];
+  const m0 = initialLoadState(multiHost.join("||"), multiHost);
+  const m1 = advanceLoadFailure(m0, multiHost, true);
+  assert.equal(m1.status, "loading");
+  assert.equal(m1.index, 1);
+  assert.equal(m1.retry, 0);
+
   // Switching to a new src produces a clean loading state (never stuck in prior error!)
   const nextCandidates = buildCandidateSources("https://cdn.example/b.webp");
   const reset = initialLoadState(nextCandidates.join("||"), nextCandidates);
@@ -173,9 +184,9 @@ test("buildImageCandidateUrls expands all 4 mirrors including gcore and raw.gith
   const cands = buildImageCandidateUrls(base);
   assert.deepEqual(cands, [
     "https://cdn.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp",
+    "https://raw.githubusercontent.com/designfuchen/word-atlas/abc123/public/atlas/thumb/run.webp",
     "https://gcore.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp",
     "https://fastly.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp",
-    "https://raw.githubusercontent.com/designfuchen/word-atlas/abc123/public/atlas/thumb/run.webp",
   ]);
 
   recordWinningImageMirror("https://gcore.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp");
