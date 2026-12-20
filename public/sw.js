@@ -1,6 +1,6 @@
 // 词光 Visual Vocab service worker
 // 仅缓存公开静态资源；账号进度与认证/API 响应永不进入 Cache Storage。
-const VERSION = "vv-13";
+const VERSION = "vv-14";
 const SHELL_CACHE = VERSION + "-shell";
 const MEDIA_CACHE = VERSION + "-media";
 const LOCAL_CACHE = VERSION + "-local";
@@ -11,6 +11,15 @@ const TRUSTED_MEDIA_HOSTS = new Set([
   "gcore.jsdelivr.net",
   "raw.githubusercontent.com",
 ]);
+
+function wordAtlasRawFallbackUrl(requestUrl) {
+  const url = new URL(requestUrl);
+  const m = url.pathname.match(/^\/gh\/designfuchen\/word-atlas@([^/]+)\/public\/atlas\/(.+)$/);
+  if (m && url.hostname !== "raw.githubusercontent.com") {
+    return `https://raw.githubusercontent.com/designfuchen/word-atlas/${m[1]}/public/atlas/${m[2]}`;
+  }
+  return null;
+}
 
 function scopeRelativePath(url) {
   const scopePath = new URL(self.registration.scope).pathname;
@@ -202,6 +211,24 @@ async function buildRangeResponse(fullResponse, rangeHeader) {
   });
 }
 
+async function fetchWordAtlasWithRawFallback(requestUrl, init) {
+  const rawFallback = wordAtlasRawFallbackUrl(requestUrl);
+  try {
+    const res = await fetch(requestUrl, init);
+    // jsDelivr enforces a 50 MB package limit and returns HTTP 403 on uncached Word Atlas files.
+    if ((res.status === 403 || res.status === 404 || res.status >= 500) && rawFallback) {
+      const fbRes = await fetch(rawFallback, { mode: "cors", credentials: "omit" });
+      if (fbRes.status === 200) return fbRes;
+    }
+    return res;
+  } catch (err) {
+    if (rawFallback) {
+      return await fetch(rawFallback, { mode: "cors", credentials: "omit" });
+    }
+    throw err;
+  }
+}
+
 async function handleAudioRequest(request, cacheName, maxEntries) {
   const cache = await caches.open(cacheName);
   const cacheKey = canonicalMediaCacheKey(request.url);
@@ -216,7 +243,7 @@ async function handleAudioRequest(request, cacheName, maxEntries) {
   try {
     // Request a full HTTP 200 response (avoiding HTTP 206 which throws TypeError in Cache.put)
     // and slice to HTTP 206 when the <audio> element requested a byte range.
-    const fullRes = await fetch(
+    const fullRes = await fetchWordAtlasWithRawFallback(
       request.url,
       isCrossOrigin ? { mode: "cors", credentials: "omit" } : { credentials: "same-origin" },
     );
@@ -226,8 +253,7 @@ async function handleAudioRequest(request, cacheName, maxEntries) {
     }
     return fullRes;
   } catch (err) {
-    // Trusted jsDelivr mirrors always send CORS headers; a fetch rejection means network/offline failure.
-    // Never double-fetch a dead CDN mirror.
+    // Trusted mirrors always send CORS headers; a fetch rejection means network/offline failure.
     if (isTrustedCorsHost || !isCrossOrigin || request.signal?.aborted) {
       throw err;
     }
@@ -240,9 +266,12 @@ async function cacheFirstBounded(request, cacheName, maxEntries) {
   const cacheKey = canonicalMediaCacheKey(request.url);
   const hit = (await cache.match(cacheKey)) || (await cache.match(request));
   if (hit) return hit;
-  const response = await fetch(request);
+  const url = new URL(request.url);
+  const isTrusted = TRUSTED_MEDIA_HOSTS.has(url.hostname);
+  const response = isTrusted
+    ? await fetchWordAtlasWithRawFallback(request.url, { mode: "cors", credentials: "omit" })
+    : await fetch(request);
   // Never pass HTTP 206 Partial Content or empty opaque error bodies to Cache.put.
-  const isTrusted = TRUSTED_MEDIA_HOSTS.has(new URL(request.url).hostname);
   if (response.status === 200 || (!isTrusted && response.type === "opaque")) {
     await safeCachePut(cache, cacheKey, response.clone(), maxEntries);
   }

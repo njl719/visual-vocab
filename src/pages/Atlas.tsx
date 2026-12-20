@@ -54,20 +54,25 @@ export function AtlasPage({
   const customCount = useStore((s) => (s.progress.customWords ?? []).length);
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [q, setQ] = useState(route.q ?? "");
-  const [status, setStatus] = useState<Status>("all");
+  const [status, setStatus] = useState<Status>(() =>
+    STATUS.some(([k]) => k === route.status) ? (route.status as Status) : "all",
+  );
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [view, setViewState] = useState<View>(() =>
     route.view === "galaxy" || route.view === "list" || route.view === "grid"
       ? route.view
       : readView(),
   );
-  // Follow the URL when a link switches views or query while this page is already open.
+  // Follow the URL when a link switches views, query, or status while this page is already open.
   useEffect(() => {
     if (route.view === "grid" || route.view === "list" || route.view === "galaxy") setViewState(route.view);
   }, [route.view]);
   useEffect(() => {
     setQ(route.q ?? "");
   }, [route.q]);
+  useEffect(() => {
+    setStatus(route.status && STATUS.some(([k]) => k === route.status) ? (route.status as Status) : "all");
+  }, [route.status]);
   const setView = (v: View) => {
     setViewState(v);
     go(
@@ -76,6 +81,7 @@ export function AtlasPage({
         topic: route.topic,
         level: route.level,
         view: v === "grid" ? undefined : v,
+        status: route.status,
       },
       null,
       true,
@@ -138,7 +144,7 @@ export function AtlasPage({
   }, [atlas, q, topic, level, status, mediaFilter, cards, bookmarks]);
 
   const setFilter = (patch: Partial<Extract<Route, { page: "atlas" }>>) =>
-    go({ page: "atlas", topic, level, view: route.view, ...patch }, null, true);
+    go({ page: "atlas", topic, level, view: route.view, status: route.status, ...patch }, null, true);
 
   const hasFilters = Boolean(q.trim() || topic || level || status !== "all" || mediaFilter !== "all");
   const resetFilters = () => {
@@ -275,7 +281,10 @@ export function AtlasPage({
                   <button
                     key={k}
                     className={status === k ? "is-on" : ""}
-                    onClick={() => setStatus(k)}
+                    onClick={() => {
+                      setStatus(k);
+                      setFilter({ status: k === "all" ? undefined : k });
+                    }}
                     aria-pressed={status === k}
                   >
                     {label}

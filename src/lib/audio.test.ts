@@ -681,9 +681,11 @@ test("resolvePlaybackCandidates expands jsDelivr mirrors, skips public-site 404 
     "https://cdn.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/audio/uk/radiant.mp3",
     "https://gcore.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/audio/uk/radiant.mp3",
     "https://fastly.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/audio/uk/radiant.mp3",
+    "https://raw.githubusercontent.com/designfuchen/word-atlas/abc123/public/atlas/audio/uk/radiant.mp3",
     "https://cdn.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/audio/us/radiant.mp3",
     "https://gcore.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/audio/us/radiant.mp3",
     "https://fastly.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/audio/us/radiant.mp3",
+    "https://raw.githubusercontent.com/designfuchen/word-atlas/abc123/public/atlas/audio/us/radiant.mp3",
   ]);
 
   // DEV preserves local /atlas/audio/ mirror first.

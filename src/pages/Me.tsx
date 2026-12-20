@@ -396,41 +396,310 @@ export function Me() {
           </ol>
         </section>
 
-        {sections.length > 0 && (
-          <section className="panel me-sections">
+        <div className="me-left-stack">
+          {sections.length > 0 && (
+            <section className="panel me-sections">
+              <div className="panel-head">
+                <h3 className="eyebrow">分册配图与掌握进度</h3>
+                <span className="muted">
+                  共 {atlas.illustrated.toLocaleString()} / {atlas.count.toLocaleString()} 词有插图（{Math.round((atlas.illustrated / Math.max(1, atlas.count)) * 100)}%）
+                </span>
+              </div>
+              <ul className="me-section-list">
+                {sections.map((s) => {
+                  const illoPct = s.total ? Math.round((s.illustrated / s.total) * 100) : 0;
+                  const learnPct = s.total ? Math.round((s.learned / s.total) * 100) : 0;
+                  return (
+                    <li key={s.key}>
+                      <button type="button" className="me-section-row" onClick={() => go({ page: "atlas", topic: s.key })}>
+                        <div className="me-section-head">
+                          <b>{s.name}</b>
+                          <span>
+                            已学 {s.learned.toLocaleString()} / {s.total.toLocaleString()}
+                            {s.mastered > 0 ? ` · 掌握 ${s.mastered}` : ""}
+                            <ArrowRight size={14} />
+                          </span>
+                        </div>
+                        <div className="section-bar" aria-hidden="true">
+                          <span className="section-bar-illo" style={{ width: `${illoPct}%` }} />
+                          {learnPct > 0 && <span className="section-bar-learn" style={{ width: `${learnPct}%` }} />}
+                        </div>
+                        <small className="muted">插图覆盖 {s.illustrated.toLocaleString()} / {s.total.toLocaleString()}（{illoPct}%）</small>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          <section className="panel fsrs-panel">
             <div className="panel-head">
-              <h3 className="eyebrow">分册配图与掌握进度</h3>
-              <span className="muted">
-                共 {atlas.illustrated.toLocaleString()} / {atlas.count.toLocaleString()} 词有插图（{Math.round((atlas.illustrated / Math.max(1, atlas.count)) * 100)}%）
+              <h3 className="eyebrow">
+                <Sliders size={13} /> 个人 FSRS 参数校准
+              </h3>
+              <span className={`chip ${settings.fsrsWeights ? "chip-status is-done" : ""}`}>
+                {settings.fsrsWeights ? "已启用个人参数" : "标准 FSRS-6"}
               </span>
             </div>
-            <ul className="me-section-list">
-              {sections.map((s) => {
-                const illoPct = s.total ? Math.round((s.illustrated / s.total) * 100) : 0;
-                const learnPct = s.total ? Math.round((s.learned / s.total) * 100) : 0;
-                return (
-                  <li key={s.key}>
-                    <button type="button" className="me-section-row" onClick={() => go({ page: "atlas", topic: s.key })}>
-                      <div className="me-section-head">
-                        <b>{s.name}</b>
-                        <span>
-                          已学 {s.learned.toLocaleString()} / {s.total.toLocaleString()}
-                          {s.mastered > 0 ? ` · 掌握 ${s.mastered}` : ""}
-                          <ArrowRight size={14} />
-                        </span>
-                      </div>
-                      <div className="section-bar" aria-hidden="true">
-                        <span className="section-bar-illo" style={{ width: `${illoPct}%` }} />
-                        {learnPct > 0 && <span className="section-bar-learn" style={{ width: `${learnPct}%` }} />}
-                      </div>
-                      <small className="muted">插图覆盖 {s.illustrated.toLocaleString()} / {s.total.toLocaleString()}（{illoPct}%）</small>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <p className="muted">
+              基于你的真实历史复习日志，采用 L2 正则化对数损失优化个人遗忘曲线参数（满 {MIN_CALIBRATION_REVIEWS} 条跨时段复习记录即可校准）。
+            </p>
+            <dl className="mini-stats fsrs-stats">
+              <div>
+                <dt>累计日志</dt>
+                <dd>{fsrsEval.totalLogs}</dd>
+              </div>
+              <div>
+                <dt>有效跨日样本</dt>
+                <dd>{fsrsEval.evaluableReviews}</dd>
+              </div>
+              <div>
+                <dt>实测回忆率</dt>
+                <dd>
+                  {fsrsEval.evaluableReviews > 0 ? Math.round(fsrsEval.observedRetention * 100) : "--"}
+                  {fsrsEval.evaluableReviews > 0 && <small>%</small>}
+                </dd>
+              </div>
+              <div>
+                <dt>预测损失</dt>
+                <dd>{fsrsEval.evaluableReviews > 0 ? fsrsEval.logLoss.toFixed(3) : "--"}</dd>
+              </div>
+            </dl>
+            {calibrationResult && <p className="muted fsrs-summary">{calibrationResult.summary}</p>}
+            {settings.fsrsCalibratedAt && (
+              <p className="muted">
+                上次校准时间：{new Date(settings.fsrsCalibratedAt).toLocaleString()}
+              </p>
+            )}
+            <div className="data-actions">
+              <button type="button" className="btn btn-primary" onClick={runFsrsCalibration}>
+                <RefreshCw size={16} /> 立即校准个人 FSRS
+              </button>
+              {settings.fsrsWeights && (
+                <button type="button" className="btn btn-ghost" onClick={resetFsrsWeights}>
+                  恢复默认 FSRS-6
+                </button>
+              )}
+            </div>
           </section>
-        )}
+
+          <section className="panel light-sync-panel">
+            <div className="panel-head">
+              <h3 className="eyebrow">
+                <Cloud size={13} /> 轻量跨端同步（免登录）
+              </h3>
+              {syncCfg.lastSyncedAt && (
+                <span className="muted">
+                  最近同步：{new Date(syncCfg.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              )}
+            </div>
+            <p className="muted">
+              在手机、iPad 与电脑间同步 FSRS 记忆卡、自建生词本与复习日志；默认采用字段级时间戳双向合并，不会覆盖两端最新进度。
+            </p>
+            <div className="segmented" role="tablist" aria-label="跨端同步方式">
+              <button type="button" className={syncTab === "code" ? "is-on" : ""} onClick={() => setSyncTab("code")}>
+                一键同步码
+              </button>
+              <button type="button" className={syncTab === "gist" ? "is-on" : ""} onClick={() => setSyncTab("gist")}>
+                GitHub Gist
+              </button>
+              <button type="button" className={syncTab === "webdav" ? "is-on" : ""} onClick={() => setSyncTab("webdav")}>
+                WebDAV
+              </button>
+            </div>
+
+            {syncTab === "code" && (
+              <div className="sync-body">
+                <div className="data-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => void generateAndCopySyncCode()}>
+                    <Copy size={16} /> 生成并复制同步码
+                  </button>
+                </div>
+                {syncCodeOut && (
+                  <>
+                    <p className="muted sync-code-meta">
+                      同步码长度：<b>{syncCodeOut.length.toLocaleString()}</b> 字符（约 {(syncCodeOut.length / 1024).toFixed(1)} KB）· 已含全部 {Object.keys(progress.cards).length} 张记忆卡与 {(progress.customWords ?? []).length} 个自建生词
+                      {(progress.reviewLogs?.length ?? 0) > DEFAULT_SYNC_CODE_MAX_LOGS &&
+                        `（离线码精简保留最近 ${DEFAULT_SYNC_CODE_MAX_LOGS} 条复习日志；Gist/WebDAV 同步完整日志）`}
+                      {syncCodeOut.length > 15000 &&
+                        " · 当前词卡量较大，若微信单条消息超限建议使用「GitHub Gist」或下方「导出备份」文件传输。"}
+                    </p>
+                    <textarea
+                      className="sync-textarea"
+                      rows={3}
+                      readOnly
+                      value={syncCodeOut}
+                      onFocus={(e) => e.currentTarget.select()}
+                      aria-label="已生成的同步码"
+                    />
+                  </>
+                )}
+                <label className="cw-field">
+                  <span>粘贴另一台设备的同步码（以 VVSYNC1: 开头）</span>
+                  <textarea
+                    className="sync-textarea"
+                    rows={3}
+                    value={syncCodeIn}
+                    onChange={(e) => setSyncCodeIn(e.target.value)}
+                    placeholder="粘贴同步码后点击「智能合并」即可无损同步两端记忆进度…"
+                    spellCheck={false}
+                  />
+                </label>
+                <div className="data-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => applyPastedSyncCode("merge")} disabled={!syncCodeIn.trim()}>
+                    智能合并（推荐）
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => applyPastedSyncCode("replace")} disabled={!syncCodeIn.trim()}>
+                    覆盖本机
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {syncTab === "gist" && (
+              <div className="sync-body">
+                <p className="muted">
+                  推荐网页与 iPhone 跨端使用：GitHub API 原生支持浏览器跨域，只需填入勾选 <code>gist</code> 权限的个人令牌（仅保存在本机，永不上传）。Gist ID 留空将自动新建私密 Gist。
+                </p>
+                <label className="cw-field">
+                  <span>GitHub Personal Access Token（需 gist 权限）</span>
+                  <input
+                    type="password"
+                    value={syncCfg.gistToken}
+                    onChange={(e) => updateSyncCfg({ gistToken: e.target.value })}
+                    placeholder="ghp_... 或 github_pat_..."
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="cw-field">
+                  <span>Gist ID（首次留空自动创建；第二台设备填入同一 ID）</span>
+                  <div className="sync-inline-row">
+                    <input
+                      type="text"
+                      value={syncCfg.gistId}
+                      onChange={(e) => updateSyncCfg({ gistId: e.target.value })}
+                      placeholder="首次同步留空即可自动创建私密 Gist"
+                      spellCheck={false}
+                    />
+                    {syncCfg.gistId && (
+                      <button
+                        type="button"
+                        className="chip-btn"
+                        onClick={() => {
+                          void copyText(syncCfg.gistId).then((ok) => {
+                            toast(ok ? "已复制 Gist ID" : "自动复制受限，请长按输入框复制 Gist ID", ok ? "ok" : "warn");
+                          });
+                        }}
+                      >
+                        <Copy size={13} /> 复制 ID
+                      </button>
+                    )}
+                  </div>
+                </label>
+                <div className="data-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => void runGistSync()} disabled={syncBusy}>
+                    <RefreshCw size={16} /> {syncBusy ? "正在双向合并…" : "立即与 GitHub Gist 双向同步"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {syncTab === "webdav" && (
+              <div className="sync-body">
+                <p className="muted">
+                  支持 Nextcloud / Alist / 自建 WebDAV（或 Capacitor 原生壳内的坚果云）。凭证仅保存在当前设备。
+                </p>
+                <label className="cw-field">
+                  <span>WebDAV 同步文件地址</span>
+                  <input
+                    type="url"
+                    value={syncCfg.webdavUrl}
+                    onChange={(e) => updateSyncCfg({ webdavUrl: e.target.value })}
+                    placeholder="https://dav.example.com/VisualVocab/sync.json"
+                    spellCheck={false}
+                  />
+                </label>
+                <div className="cw-row-2">
+                  <label className="cw-field">
+                    <span>用户名</span>
+                    <input
+                      type="text"
+                      value={syncCfg.webdavUser}
+                      onChange={(e) => updateSyncCfg({ webdavUser: e.target.value })}
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label className="cw-field">
+                    <span>应用专用密码</span>
+                    <input
+                      type="password"
+                      value={syncCfg.webdavPass}
+                      onChange={(e) => updateSyncCfg({ webdavPass: e.target.value })}
+                      autoComplete="off"
+                    />
+                  </label>
+                </div>
+                <div className="data-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => void runWebDavSync()} disabled={syncBusy}>
+                    <RefreshCw size={16} /> {syncBusy ? "正在同步…" : "立即 WebDAV 双向同步"}
+                  </button>
+                </div>
+              </div>
+            )}
+            {syncNotice && <p className="muted sync-notice">{syncNotice}</p>}
+          </section>
+
+          <section className="panel">
+            <h3 className="eyebrow">离线缓存 · 手机 / 平板 &amp; iOS 原生持久化</h3>
+            <p className="muted">
+              {offlineStatus
+                ? (offlineStatus.ready
+                    ? `离线包已就绪（${offlineStatus.version}）· 核心与应用分片 ${offlineStatus.cached}/${offlineStatus.total}`
+                    : `离线缓存（${offlineStatus.version}）${offlineStatus.cached}/${offlineStatus.total} · 建议下载完整离线包`) +
+                  (formatStorageBytes(offlineStatus.usageBytes)
+                    ? ` · 本机已用 ${formatStorageBytes(offlineStatus.usageBytes)}`
+                    : "")
+                : "正在检查离线缓存…"}
+            </p>
+            {persistStatus && (
+              <p className="muted">
+                存储持久化：<b>{persistStatus.persisted ? "已受保护（不易被系统清理）" : "常规模式"}</b>
+                {persistStatus.platform === "ios-safari" && " · iOS Safari 标签页连续 7 天未打开可能会清理本地缓存，建议添加到主屏幕或使用 Capacitor iOS 轻量原生壳。"}
+                {persistStatus.platform === "capacitor-ios" && " · 已运行在 Capacitor iOS 原生容器中，离线词库与本地通知已原生持久化。"}
+              </p>
+            )}
+            <div className="data-actions">
+              <button
+                className="btn btn-primary"
+                onClick={() => void prepareOffline()}
+                disabled={offlineBusy || !offlineStatus?.supported}
+              >
+                <Download size={18} />
+                {offlineBusy ? "正在缓存…" : offlineStatus?.ready ? "检查并更新离线包" : "下载离线包"}
+              </button>
+              {persistStatus?.supported && !persistStatus.persisted && (
+                <button type="button" className="btn btn-ghost" onClick={() => void handleRequestPersist()}>
+                  <ShieldCheck size={17} /> 申请存储持久化
+                </button>
+              )}
+            </div>
+            <p className="muted">
+              {IS_PUBLIC_FULL_SITE
+                ? "完整 6,529 词词库在首次打开后会自动缓存到本机 IndexedDB，再次访问秒开并在后台静默检测新版；离线包按钮会一并缓存全部页面代码与基础媒体包，断网也可流畅复习并记录进度。"
+                : import.meta.env.DEV
+                  ? "本机开发预览的完整 6,529 词词库会自动保存到 IndexedDB；离线包按钮负责缓存应用壳和基础媒体。"
+                  : "完整 6,529 词词库在首次成功登录后会自动保存到本机 IndexedDB；离线包按钮负责缓存应用壳和基础媒体。浏览过的配图与音频会自动缓存，离线仍可继续复习。"}
+            </p>
+            <p className="muted">
+              {IS_PUBLIC_FULL_SITE
+                ? "iPhone 长期使用方案：可先「添加到主屏幕 + 导出 .ics 每日提醒」，仓库亦已内置 capacitor.config.ts 与 iOS 封装指南（docs/IOS_CAPACITOR_GUIDE.md），套一层轻量 Capacitor 原生壳即可彻底固化离线缓存与原生提醒。"
+                : "手机安装：Android Chrome 菜单 → 安装应用；iPhone / iPad Safari 分享 → 添加到主屏幕。仓库亦提供 Capacitor 轻量原生封装配置，便于长期在 iPhone 上离线使用。"}
+            </p>
+            {offlineError && <p className="warn-text">{offlineError}</p>}
+          </section>
+        </div>
 
         <section className="panel settings">
           <h3 className="eyebrow">学习设置</h3>
@@ -526,7 +795,7 @@ export function Me() {
               </button>
             </div>
           </Field>
-          <Field label="朗读语速" hint="适合听写或跟读时放慢语速，默认 1.0× 标准。">
+          <Field label="朗读语速" hint="适合听写或跟读时放慢语速（默认 1.0×）。">
             <div className="segmented">
               {([
                 [0.75, "0.75×"],
@@ -644,273 +913,6 @@ export function Me() {
           )}
         </section>
 
-        <section className="panel fsrs-panel">
-          <div className="panel-head">
-            <h3 className="eyebrow">
-              <Sliders size={13} /> 个人 FSRS 参数校准
-            </h3>
-            <span className={`chip ${settings.fsrsWeights ? "chip-status is-done" : ""}`}>
-              {settings.fsrsWeights ? "已启用个人参数" : "标准 FSRS-6"}
-            </span>
-          </div>
-          <p className="muted">
-            基于你的真实历史复习日志，采用 L2 正则化对数损失优化个人遗忘曲线参数（满 {MIN_CALIBRATION_REVIEWS} 条跨时段复习记录即可校准）。
-          </p>
-          <dl className="mini-stats">
-            <div>
-              <dt>累计日志</dt>
-              <dd>{fsrsEval.totalLogs}</dd>
-            </div>
-            <div>
-              <dt>有效跨日样本</dt>
-              <dd>{fsrsEval.evaluableReviews}</dd>
-            </div>
-            <div>
-              <dt>实测回忆率</dt>
-              <dd>
-                {fsrsEval.evaluableReviews > 0 ? Math.round(fsrsEval.observedRetention * 100) : "--"}
-                {fsrsEval.evaluableReviews > 0 && <small>%</small>}
-              </dd>
-            </div>
-            <div>
-              <dt>预测损失</dt>
-              <dd>{fsrsEval.evaluableReviews > 0 ? fsrsEval.logLoss.toFixed(3) : "--"}</dd>
-            </div>
-          </dl>
-          {calibrationResult && <p className="muted fsrs-summary">{calibrationResult.summary}</p>}
-          {settings.fsrsCalibratedAt && (
-            <p className="muted">
-              上次校准时间：{new Date(settings.fsrsCalibratedAt).toLocaleString()}
-            </p>
-          )}
-          <div className="data-actions">
-            <button type="button" className="btn btn-primary" onClick={runFsrsCalibration}>
-              <RefreshCw size={16} /> 立即校准个人 FSRS
-            </button>
-            {settings.fsrsWeights && (
-              <button type="button" className="btn btn-ghost" onClick={resetFsrsWeights}>
-                恢复默认 FSRS-6
-              </button>
-            )}
-          </div>
-        </section>
-
-        <section className="panel light-sync-panel">
-          <div className="panel-head">
-            <h3 className="eyebrow">
-              <Cloud size={13} /> 轻量跨端同步（免登录）
-            </h3>
-            {syncCfg.lastSyncedAt && (
-              <span className="muted">
-                最近同步：{new Date(syncCfg.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-              </span>
-            )}
-          </div>
-          <p className="muted">
-            在手机、iPad 与电脑间同步 FSRS 记忆卡、自建生词本与复习日志；默认采用字段级时间戳双向合并，不会覆盖两端最新进度。
-          </p>
-          <div className="segmented" role="tablist" aria-label="跨端同步方式">
-            <button type="button" className={syncTab === "code" ? "is-on" : ""} onClick={() => setSyncTab("code")}>
-              一键同步码
-            </button>
-            <button type="button" className={syncTab === "gist" ? "is-on" : ""} onClick={() => setSyncTab("gist")}>
-              GitHub Gist
-            </button>
-            <button type="button" className={syncTab === "webdav" ? "is-on" : ""} onClick={() => setSyncTab("webdav")}>
-              WebDAV
-            </button>
-          </div>
-
-          {syncTab === "code" && (
-            <div className="sync-body">
-              <div className="data-actions">
-                <button type="button" className="btn btn-primary" onClick={() => void generateAndCopySyncCode()}>
-                  <Copy size={16} /> 生成并复制同步码
-                </button>
-              </div>
-              {syncCodeOut && (
-                <>
-                  <p className="muted sync-code-meta">
-                    同步码长度：<b>{syncCodeOut.length.toLocaleString()}</b> 字符（约 {(syncCodeOut.length / 1024).toFixed(1)} KB）· 已含全部 {Object.keys(progress.cards).length} 张记忆卡与 {(progress.customWords ?? []).length} 个自建生词
-                    {(progress.reviewLogs?.length ?? 0) > DEFAULT_SYNC_CODE_MAX_LOGS &&
-                      `（离线码精简保留最近 ${DEFAULT_SYNC_CODE_MAX_LOGS} 条复习日志；Gist/WebDAV 同步完整日志）`}
-                    {syncCodeOut.length > 15000 &&
-                      " · 当前词卡量较大，若微信单条消息超限建议使用「GitHub Gist」或下方「导出备份」文件传输。"}
-                  </p>
-                  <textarea
-                    className="sync-textarea"
-                    rows={3}
-                    readOnly
-                    value={syncCodeOut}
-                    onFocus={(e) => e.currentTarget.select()}
-                    aria-label="已生成的同步码"
-                  />
-                </>
-              )}
-              <label className="cw-field">
-                <span>粘贴另一台设备的同步码（以 VVSYNC1: 开头）</span>
-                <textarea
-                  className="sync-textarea"
-                  rows={3}
-                  value={syncCodeIn}
-                  onChange={(e) => setSyncCodeIn(e.target.value)}
-                  placeholder="粘贴同步码后点击「智能合并」即可无损同步两端记忆进度…"
-                  spellCheck={false}
-                />
-              </label>
-              <div className="data-actions">
-                <button type="button" className="btn btn-primary" onClick={() => applyPastedSyncCode("merge")} disabled={!syncCodeIn.trim()}>
-                  智能合并（推荐）
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => applyPastedSyncCode("replace")} disabled={!syncCodeIn.trim()}>
-                  覆盖本机
-                </button>
-              </div>
-            </div>
-          )}
-
-          {syncTab === "gist" && (
-            <div className="sync-body">
-              <p className="muted">
-                推荐网页与 iPhone 跨端使用：GitHub API 原生支持浏览器跨域，只需填入勾选 <code>gist</code> 权限的个人令牌（仅保存在本机，永不上传）。Gist ID 留空将自动新建私密 Gist。
-              </p>
-              <label className="cw-field">
-                <span>GitHub Personal Access Token（需 gist 权限）</span>
-                <input
-                  type="password"
-                  value={syncCfg.gistToken}
-                  onChange={(e) => updateSyncCfg({ gistToken: e.target.value })}
-                  placeholder="ghp_... 或 github_pat_..."
-                  autoComplete="off"
-                />
-              </label>
-              <label className="cw-field">
-                <span>Gist ID（首次留空自动创建；第二台设备填入同一 ID）</span>
-                <div className="sync-inline-row">
-                  <input
-                    type="text"
-                    value={syncCfg.gistId}
-                    onChange={(e) => updateSyncCfg({ gistId: e.target.value })}
-                    placeholder="首次同步留空即可自动创建私密 Gist"
-                    spellCheck={false}
-                  />
-                  {syncCfg.gistId && (
-                    <button
-                      type="button"
-                      className="chip-btn"
-                      onClick={() => {
-                        void copyText(syncCfg.gistId).then((ok) => {
-                          toast(ok ? "已复制 Gist ID" : "自动复制受限，请长按输入框复制 Gist ID", ok ? "ok" : "warn");
-                        });
-                      }}
-                    >
-                      <Copy size={13} /> 复制 ID
-                    </button>
-                  )}
-                </div>
-              </label>
-              <div className="data-actions">
-                <button type="button" className="btn btn-primary" onClick={() => void runGistSync()} disabled={syncBusy}>
-                  <RefreshCw size={16} /> {syncBusy ? "正在双向合并…" : "立即与 GitHub Gist 双向同步"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {syncTab === "webdav" && (
-            <div className="sync-body">
-              <p className="muted">
-                支持 Nextcloud / Alist / 自建 WebDAV（或 Capacitor 原生壳内的坚果云）。凭证仅保存在当前设备。
-              </p>
-              <label className="cw-field">
-                <span>WebDAV 同步文件地址</span>
-                <input
-                  type="url"
-                  value={syncCfg.webdavUrl}
-                  onChange={(e) => updateSyncCfg({ webdavUrl: e.target.value })}
-                  placeholder="https://dav.example.com/VisualVocab/sync.json"
-                  spellCheck={false}
-                />
-              </label>
-              <div className="cw-row-2">
-                <label className="cw-field">
-                  <span>用户名</span>
-                  <input
-                    type="text"
-                    value={syncCfg.webdavUser}
-                    onChange={(e) => updateSyncCfg({ webdavUser: e.target.value })}
-                    autoComplete="off"
-                  />
-                </label>
-                <label className="cw-field">
-                  <span>应用专用密码</span>
-                  <input
-                    type="password"
-                    value={syncCfg.webdavPass}
-                    onChange={(e) => updateSyncCfg({ webdavPass: e.target.value })}
-                    autoComplete="off"
-                  />
-                </label>
-              </div>
-              <div className="data-actions">
-                <button type="button" className="btn btn-primary" onClick={() => void runWebDavSync()} disabled={syncBusy}>
-                  <RefreshCw size={16} /> {syncBusy ? "正在同步…" : "立即 WebDAV 双向同步"}
-                </button>
-              </div>
-            </div>
-          )}
-          {syncNotice && <p className="muted sync-notice">{syncNotice}</p>}
-        </section>
-
-        <section className="panel">
-          <h3 className="eyebrow">离线缓存 · 手机 / 平板 &amp; iOS 原生持久化</h3>
-          <p className="muted">
-            {offlineStatus
-              ? (offlineStatus.ready
-                  ? `离线包已就绪（${offlineStatus.version}）· 核心与应用分片 ${offlineStatus.cached}/${offlineStatus.total}`
-                  : `离线缓存（${offlineStatus.version}）${offlineStatus.cached}/${offlineStatus.total} · 建议下载完整离线包`) +
-                (formatStorageBytes(offlineStatus.usageBytes)
-                  ? ` · 本机已用 ${formatStorageBytes(offlineStatus.usageBytes)}`
-                  : "")
-              : "正在检查离线缓存…"}
-          </p>
-          {persistStatus && (
-            <p className="muted">
-              存储持久化：<b>{persistStatus.persisted ? "已受保护（不易被系统清理）" : "常规模式"}</b>
-              {persistStatus.platform === "ios-safari" && " · iOS Safari 标签页连续 7 天未打开可能会清理本地缓存，建议添加到主屏幕或使用 Capacitor iOS 轻量原生壳。"}
-              {persistStatus.platform === "capacitor-ios" && " · 已运行在 Capacitor iOS 原生容器中，离线词库与本地通知已原生持久化。"}
-            </p>
-          )}
-          <div className="data-actions">
-            <button
-              className="btn btn-primary"
-              onClick={() => void prepareOffline()}
-              disabled={offlineBusy || !offlineStatus?.supported}
-            >
-              <Download size={18} />
-              {offlineBusy ? "正在缓存…" : offlineStatus?.ready ? "检查并更新离线包" : "下载离线包"}
-            </button>
-            {persistStatus?.supported && !persistStatus.persisted && (
-              <button type="button" className="btn btn-ghost" onClick={() => void handleRequestPersist()}>
-                <ShieldCheck size={17} /> 申请存储持久化
-              </button>
-            )}
-          </div>
-          <p className="muted">
-            {IS_PUBLIC_FULL_SITE
-              ? "完整 6,529 词词库在首次打开后会自动缓存到本机 IndexedDB，再次访问秒开并在后台静默检测新版；离线包按钮会一并缓存全部页面代码与基础媒体包，断网也可流畅复习并记录进度。"
-              : import.meta.env.DEV
-                ? "本机开发预览的完整 6,529 词词库会自动保存到 IndexedDB；离线包按钮负责缓存应用壳和基础媒体。"
-                : "完整 6,529 词词库在首次成功登录后会自动保存到本机 IndexedDB；离线包按钮负责缓存应用壳和基础媒体。浏览过的配图与音频会自动缓存，离线仍可继续复习。"}
-          </p>
-          <p className="muted">
-            {IS_PUBLIC_FULL_SITE
-              ? "iPhone 长期使用方案：可先「添加到主屏幕 + 导出 .ics 每日提醒」，仓库亦已内置 capacitor.config.ts 与 iOS 封装指南（docs/IOS_CAPACITOR_GUIDE.md），套一层轻量 Capacitor 原生壳即可彻底固化离线缓存与原生提醒。"
-              : "手机安装：Android Chrome 菜单 → 安装应用；iPhone / iPad Safari 分享 → 添加到主屏幕。仓库亦提供 Capacitor 轻量原生封装配置，便于长期在 iPhone 上离线使用。"}
-          </p>
-          {offlineError && <p className="warn-text">{offlineError}</p>}
-        </section>
-
         {!IS_PUBLIC_FULL_SITE && (
           <section className="panel">
             <h3 className="eyebrow">账号与跨设备同步</h3>
@@ -933,7 +935,7 @@ export function Me() {
           </section>
         )}
 
-        <section className="panel">
+        <section className="panel me-data-panel">
           <h3 className="eyebrow">数据</h3>
           <p className="muted">
             {IS_PUBLIC_FULL_SITE

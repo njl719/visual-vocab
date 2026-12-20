@@ -518,6 +518,11 @@ export function resolvePlaybackCandidates(
       for (const host of orderedHosts) {
         add(`https://${host}/${rest}`);
       }
+      // Fallback beyond jsDelivr mirrors when the 50 MB package cap returns HTTP 403 on uncached MP3s.
+      const rawMatch = rest.match(/^gh\/designfuchen\/word-atlas@([^/]+)\/public\/(atlas\/audio\/.+)$/i);
+      if (rawMatch) {
+        add(`https://raw.githubusercontent.com/designfuchen/word-atlas/${rawMatch[1]}/public/${rawMatch[2]}`);
+      }
     } else {
       add(candidate);
     }
