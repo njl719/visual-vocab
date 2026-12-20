@@ -192,7 +192,7 @@ const COMMON_CONTENT_OPENERS = new Set([
   "public", "private", "modern", "traditional", "recent", "new", "old", "young", "large", "small",
   "major", "minor", "global", "local", "national", "urban", "rural", "social", "economic", "political",
   "cultural", "moral", "ethical", "legal", "financial", "digital", "technical", "technological",
-  "scientific", "academic", "empirical", "human", "natural", "environmental", "industrial", "commercial",
+  "scientific", "academic", "empirical", "behavioral", "human", "natural", "environmental", "industrial", "commercial",
   "corporate", "institutional", "structural", "long-term", "short-term", "rapid", "slow", "sharp",
   "subtle", "strong", "weak", "high", "low", "wide", "narrow", "deep", "broad", "clear", "simple",
   "complex", "common", "rare", "key", "core", "main", "primary", "basic", "central", "effective",
@@ -216,7 +216,8 @@ export function lowerLeadingCapital(sentence: string): string {
   if (ALWAYS_LOWER_OPENERS.has(lower)) {
     return trimmed[0].toLowerCase() + trimmed.slice(1);
   }
-  if (COMMON_CONTENT_OPENERS.has(lower)) {
+  const isAbstractCommon = /^[a-z]{3,}(?:ment|ments|tion|tions|sion|sions|ity|ities|ism|ance|ence|ship|ness|ists)$/.test(lower);
+  if (COMMON_CONTENT_OPENERS.has(lower) || isAbstractCommon) {
     // Preserve Title Case proper noun phrases such as "New York", "Urban Institute", "Public Health England".
     const afterWord = trimmed.slice(firstWord.length);
     if (/^\s+[A-Z]/.test(afterWord)) return trimmed;
@@ -328,24 +329,33 @@ function buildFallbackSentence(entry: Entry): { en: string; zh: string } {
 
 function pickSentenceForEntry(entry: Entry, variantSeed: number): { en: string; zh: string; wordCount: number; isExam: boolean } {
   const intel = getKaoyanIntel(entry.w, entry);
-  const candidates: { en: string; zh: string; isExam: boolean }[] = [];
+  const examCandidates: { en: string; zh: string; isExam: boolean }[] = [];
+  const everydayCandidates: { en: string; zh: string; isExam: boolean }[] = [];
+
   if (intel?.sentences.length) {
     for (const s of intel.sentences) {
-      if (splitHighlight(s.en, entry.w)) candidates.push({ en: s.en, zh: s.zh, isExam: true });
+      if (splitHighlight(s.en, entry.w)) examCandidates.push({ en: s.en, zh: s.zh, isExam: true });
     }
   }
-  // Prefer exam-context second example (index 1) first, then everyday example (index 0).
-  const orderedEx = entry.ex.length > 1 ? [entry.ex[1], entry.ex[0], ...entry.ex.slice(2)] : entry.ex;
-  for (const ex of orderedEx) {
+  // Strictly separate academic/exam examples (index >= 1) from everyday examples (index 0)
+  // so cohesive Kaoyan micro-reading passages never pull casual daily-life sentences when an exam sentence exists.
+  for (let i = 1; i < entry.ex.length; i++) {
+    const ex = entry.ex[i];
     if (ex?.en?.trim() && splitHighlight(ex.en, entry.w)) {
-      candidates.push({ en: ex.en.trim(), zh: ex.zh.trim(), isExam: false });
+      examCandidates.push({ en: ex.en.trim(), zh: ex.zh.trim(), isExam: true });
     }
   }
-  if (!candidates.length) {
-    const fb = buildFallbackSentence(entry);
-    candidates.push({ ...fb, isExam: false });
+  const ex0 = entry.ex[0];
+  if (ex0?.en?.trim() && splitHighlight(ex0.en, entry.w)) {
+    everydayCandidates.push({ en: ex0.en.trim(), zh: ex0.zh.trim(), isExam: false });
   }
-  const picked = candidates[Math.abs(variantSeed) % candidates.length];
+
+  const pool = examCandidates.length ? examCandidates : everydayCandidates;
+  if (!pool.length) {
+    const fb = buildFallbackSentence(entry);
+    pool.push({ ...fb, isExam: false });
+  }
+  const picked = pool[Math.abs(variantSeed) % pool.length];
   return {
     en: ensurePeriod(picked.en),
     zh: ensureZhPeriod(picked.zh),

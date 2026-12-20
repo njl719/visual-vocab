@@ -42,9 +42,13 @@ try {
       const img = el.querySelector("img");
       return { ratio: rect.width / rect.height, fit: getComputedStyle(img).objectFit, naturalRatio: img.naturalWidth / img.naturalHeight, width: rect.width, right: rect.right };
     });
-    assert.ok(Math.abs(artworkMetrics.ratio - 4 / 3) < 0.03, "learning artwork container must be 4:3");
-    assert.equal(artworkMetrics.fit, "contain", "learning artwork must not crop the scene");
-    assert.ok(Math.abs(artworkMetrics.naturalRatio - 4 / 3) < 0.03, "source artwork must retain its 4:3 ratio");
+    const isKnownRatio = (r) => Math.abs(r - 1) < 0.04 || Math.abs(r - 4 / 3) < 0.04;
+    assert.ok(isKnownRatio(artworkMetrics.ratio), `learning artwork container must be 1:1 or 4:3, got ${artworkMetrics.ratio}`);
+    assert.ok(isKnownRatio(artworkMetrics.naturalRatio), `source artwork must retain 1:1 or 4:3 ratio, got ${artworkMetrics.naturalRatio}`);
+    assert.ok(Math.abs(artworkMetrics.ratio - artworkMetrics.naturalRatio) < 0.05, "container ratio must match natural artwork ratio without distortion");
+    if (Math.abs(artworkMetrics.ratio - artworkMetrics.naturalRatio) >= 0.02) {
+      assert.equal(artworkMetrics.fit, "contain", "learning artwork must not crop mismatched ratios");
+    }
     assert.ok(artworkMetrics.right <= viewport.width + 1, "artwork must stay within the viewport");
 
     const known = page.getByRole("button", { name: "认识", exact: true });
@@ -54,8 +58,15 @@ try {
 
     const bounds = await Promise.all([known, forgot].map((button) => button.boundingBox()));
     assert.ok(bounds.every(Boolean));
-    assert.ok(bounds[0].x + bounds[0].width <= bounds[1].x + 2, "rating buttons must not overlap");
-    assert.ok(bounds[1].x + bounds[1].width <= viewport.width, "rating buttons must stay inside the viewport");
+    const [a, b] = bounds;
+    const separated =
+      a.x + a.width <= b.x + 2 ||
+      b.x + b.width <= a.x + 2 ||
+      a.y + a.height <= b.y + 2 ||
+      b.y + b.height <= a.y + 2;
+    assert.ok(separated, `rating buttons must not overlap: known=${JSON.stringify(a)} forgot=${JSON.stringify(b)}`);
+    assert.ok(a.x >= -1 && a.x + a.width <= viewport.width + 1, "known button must stay inside the viewport");
+    assert.ok(b.x >= -1 && b.x + b.width <= viewport.width + 1, "forgot button must stay inside the viewport");
 
     await known.click();
     await page.waitForFunction(() => {

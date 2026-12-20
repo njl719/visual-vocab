@@ -154,13 +154,39 @@ export function Me() {
     });
   };
 
+  const copyText = async (value: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        return true;
+      }
+    } catch {
+      // Fallback below for restricted iOS Safari / embedded WebViews.
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = value;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      ta.style.pointerEvents = "none";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
   const generateAndCopySyncCode = async () => {
     const code = encodeSyncCode();
     setSyncCodeOut(code);
-    try {
-      await navigator.clipboard.writeText(code);
+    const copied = await copyText(code);
+    if (copied) {
       toast(`已生成并复制同步码（${code.length} 字符），可直接发给另一台设备粘贴合并。`, "ok");
-    } catch {
+    } else {
       toast("已生成同步码，请手动全选下方文本框复制。");
     }
   };
@@ -773,8 +799,9 @@ export function Me() {
                       type="button"
                       className="chip-btn"
                       onClick={() => {
-                        void navigator.clipboard?.writeText(syncCfg.gistId);
-                        toast("已复制 Gist ID");
+                        void copyText(syncCfg.gistId).then((ok) => {
+                          toast(ok ? "已复制 Gist ID" : "自动复制受限，请长按输入框复制 Gist ID", ok ? "ok" : "warn");
+                        });
                       }}
                     >
                       <Copy size={13} /> 复制 ID
