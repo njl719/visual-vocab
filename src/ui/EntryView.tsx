@@ -1,10 +1,12 @@
-import { Bookmark, BookmarkCheck, ChevronDown, ChevronUp, Lightbulb, Play, Share2, Square } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronDown, ChevronUp, Lightbulb, Play, Share2, Sparkles, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Entry, WordRef } from "../atlas/types";
 import { useAtlas } from "../atlas/context";
 import { playSequence, stopAudio, unlockAudio } from "../lib/audio";
+import { getKaoyanIntel } from "../lib/kaoyanExam";
 import { buildImageFallbackUrl } from "../lib/media";
 import { normalize, splitHighlight, splitPair } from "../lib/text";
+import { isCustomWordId } from "../store/customWords";
 import { formatInterval, isMastered } from "../store/srs";
 import { toggleBookmark, useStore } from "../store/store";
 import { Illustration } from "./Illustration";
@@ -115,6 +117,8 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
   const hasManySenses = entry.senses.length > COLLAPSED_SENSES_LIMIT;
   const visibleSenses = hasManySenses && !sensesExpanded ? entry.senses.slice(0, COLLAPSED_SENSES_LIMIT) : entry.senses;
   const status = card ? (isMastered(card) ? "已掌握" : "学习中") : null;
+  const kaoyanIntel = getKaoyanIntel(entry.w, entry);
+  const isCustom = isCustomWordId(entry.id);
 
   return (
     <article className={`entry entry-${mode}`}>
@@ -135,7 +139,13 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
         <header className="entry-head">
           <div className="entry-tags">
             <span className={`chip chip-level lv-${entry.cefr}`}>{entry.cefr}</span>
-            {topic && <span className="chip">{topic[1]}</span>}
+            {topic && !isCustom && <span className="chip">{topic[1]}</span>}
+            {isCustom && <span className="chip chip-custom">自建生词</span>}
+            {kaoyanIntel?.polysemy && (
+              <span className="chip chip-poly">
+                <Sparkles size={11} /> 熟词僻义
+              </span>
+            )}
             {status && <span className={`chip chip-status ${status === "已掌握" ? "is-done" : ""}`}>{status}</span>}
           </div>
           {mode === "detail" && (
@@ -207,6 +217,41 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
               </>
             )}
           </button>
+        )}
+
+        {kaoyanIntel?.polysemy && (
+          <aside className="polysemy-box" aria-label="熟词僻义专项标记">
+            <div className="polysemy-head">
+              <span className="polysemy-badge">
+                <Sparkles size={13} /> 熟词僻义专项标记
+              </span>
+              <span className="polysemy-contrast">
+                <span className="poly-common">常见义：{kaoyanIntel.polysemy.common}</span>
+                <i>→</i>
+                <b className="poly-exam">考研僻义：{kaoyanIntel.polysemy.exam}</b>
+              </span>
+            </div>
+            {kaoyanIntel.polysemy.tip && <p className="polysemy-tip">{kaoyanIntel.polysemy.tip}</p>}
+          </aside>
+        )}
+
+        {kaoyanIntel && kaoyanIntel.sentences.length > 0 && (
+          <section className="block exam-block">
+            <h3 className="eyebrow">考研真题高频语境例句</h3>
+            <ul className="examples exam-examples">
+              {kaoyanIntel.sentences.map((s, idx) => (
+                <li key={idx}>
+                  <span className="ex-tag is-exam">{s.source}</span>
+                  <p className="ex-en" lang="en">
+                    <Highlight text={s.en} word={entry.w} />
+                    <Speak url={null} text={s.en} accent={accent} size="sm" showSlow className="ex-speak" />
+                  </p>
+                  <p className="ex-zh">{s.zh}</p>
+                  {s.focus && <p className="ex-focus">考点：{s.focus}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {entry.ex.length > 0 && (

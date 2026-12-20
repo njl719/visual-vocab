@@ -1,5 +1,5 @@
 import { BookOpen, ChevronLeft, ChevronRight, Compass, Github, Keyboard, Moon, Search, Sun, User, X } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { auth } from "@appdeploy/client";
 import { AtlasContext, useAtlas, useEntry } from "./atlas/context";
 import {
@@ -12,12 +12,14 @@ import {
   readOfflineEntitlement,
 } from "./atlas/data";
 import { ensureOfflineWorker } from "./lib/offline";
+import { requestPersistentStorage } from "./lib/nativeBridge";
 import type { Atlas } from "./atlas/types";
 import { IS_PUBLIC_FULL_SITE, REPO_URL } from "./config";
 import { closeWord, currentLocation, go, openWord, useLocation, type Route } from "./lib/router";
 import { Today } from "./pages/Today";
 import { cue } from "./lib/sound";
 import { play, playSequence, playSlow, preloadAudio, setAudioPreferences, stopAudio, unlockAudio, warmVoices } from "./lib/audio";
+import { mergeCustomWordsIntoAtlas } from "./store/customWords";
 import { store, useStore } from "./store/store";
 import { signIn, startCloudSync, useCloud } from "./store/cloud";
 import { EntryView } from "./ui/EntryView";
@@ -83,9 +85,15 @@ export default function App() {
   const accent = useStore((s) => s.settings.accent);
   const speechRate = useStore((s) => s.settings.speechRate);
   const autoplay = useStore((s) => s.settings.autoplay);
+  const customWords = useStore((s) => s.progress.customWords);
+  const effectiveAtlas = useMemo(
+    () => (atlas ? mergeCustomWordsIntoAtlas(atlas, customWords) : null),
+    [atlas, customWords],
+  );
 
   useEffect(() => {
     warmVoices();
+    void requestPersistentStorage();
   }, []);
 
   useEffect(() => {
@@ -166,7 +174,7 @@ export default function App() {
         </button>
       </div>
     );
-  if (!atlas)
+  if (!effectiveAtlas)
     return (
       <div className="boot" aria-busy="true">
         <Logo />
@@ -188,7 +196,7 @@ export default function App() {
       </div>
     );
   return (
-    <AtlasContext.Provider value={atlas}>
+    <AtlasContext.Provider value={effectiveAtlas}>
       <Shell
         dark={dark}
         catalogUpdated={catalogUpdated}

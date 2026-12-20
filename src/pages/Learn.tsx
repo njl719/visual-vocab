@@ -22,11 +22,22 @@ import {
   skipIntroAsMastered,
 } from "../store/session";
 import { Rating } from "../store/srs";
-import { store, useStore, withImageFeedback, type ActiveSession, type ImageFeedback, type IntroRating, type QuizKind, type Step } from "../store/store";
+import {
+  pruneSessionMissingWords,
+  store,
+  useStore,
+  withImageFeedback,
+  type ActiveSession,
+  type ImageFeedback,
+  type IntroRating,
+  type QuizKind,
+  type Step,
+} from "../store/store";
 import { EntryView, Highlight } from "../ui/EntryView";
 import { Illustration } from "../ui/Illustration";
 import { LazyGalaxy as Galaxy } from "../galaxy/LazyGalaxy";
 import { AmbiencePicker } from "../ui/Ambience";
+import { MicroReadingCard } from "../ui/MicroReadingCard";
 import { Ring } from "../ui/Ring";
 import { Speak, usePlaybackState } from "../ui/Speak";
 import { shareSession } from "../ui/shareSession";
@@ -41,21 +52,47 @@ export function Learn() {
   const session = useStore((s) => s.progress.session);
   const [ready, setReady] = useState(false);
 
+  const leavingRef = useRef(false);
+  const markLeaving = useCallback(() => {
+    leavingRef.current = true;
+  }, []);
+  const finishAndLeave = useCallback(() => {
+    leavingRef.current = true;
+    stopAudio();
+    store.progress((p) => ({ ...p, session: null }));
+    go({ page: "today" });
+  }, []);
+
   useEffect(() => {
+    if (leavingRef.current) return;
     const { progress, settings } = store.get();
     if (!progress.session) {
       const s = buildSession(atlas, progress, settings);
       if (!s.steps.length) {
+        leavingRef.current = true;
         go({ page: "today" }, null, true);
         return;
       }
       store.progress((p) => ({ ...p, session: s }));
+      return;
     }
-  }, [atlas]);
+    const pruned = pruneSessionMissingWords(progress.session, (id) => atlas.byId.has(id));
+    if (pruned !== progress.session) {
+      if (!pruned) leavingRef.current = true;
+      store.progress((p) => ({ ...p, session: pruneSessionMissingWords(p.session, (id) => atlas.byId.has(id)) }));
+      if (!pruned) go({ page: "today" }, null, true);
+    }
+  }, [atlas, session]);
 
-  const ids = useMemo(() => [...new Set(session?.steps.map((s) => s.id) ?? [])], [session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ids = useMemo(
+    () => [...new Set(session?.steps.map((s) => s.id) ?? [])].filter((id) => atlas.byId.has(id)),
+    [atlas, session?.id, session?.steps],
+  );
   useEffect(() => {
-    if (!ids.length) return;
+    if (!ids.length) {
+      setReady(true);
+      return;
+    }
     let live = true;
     // Load the first chunk before rendering, the rest in the background.
     prefetch(atlas, ids.slice(0, 6)).then((entries) => {
@@ -81,13 +118,14 @@ export function Learn() {
   useEffect(() => () => stopAudio(), []);
 
   if (!session || !ready) return <div className="learn learn-loading"><span className="spinner" /></div>;
-  if (session.finished || session.index >= session.steps.length) return <Summary session={session} />;
-  return <Runner session={session} />;
+  if (session.finished || session.index >= session.steps.length) return <Summary session={session} onDone={finishAndLeave} />;
+  return <Runner session={session} onLeaving={markLeaving} />;
 }
 
-function Runner({ session }: { session: ActiveSession }) {
+function Runner({ session, onLeaving }: { session: ActiveSession; onLeaving: () => void }) {
   const atlas = useAtlas();
   const step = session.steps[session.index];
+  const stepRef = step ? atlas.byId.get(step.id) : undefined;
   const total = session.steps.length;
   const accent = useStore((s) => s.settings.accent);
   const spell = useStore((s) => s.settings.spell);
@@ -203,7 +241,14 @@ function Runner({ session }: { session: ActiveSession }) {
         <AmbiencePicker />
       </header>
       <main className="learn-stage" key={`${session.id}-${session.index}`}>
-        {step.kind === "intro" ? <Intro step={step} /> : <Quiz step={step as Step & { kind: QuizKind }} session={session} />}
+        {session.label && <p className="drill-banner">{session.label}</p>}
+        {!step || !stepRef ? (
+          <span className="spinner" />
+        ) : step.kind === "intro" ? (
+          <Intro step={step} />
+        ) : (
+          <Quiz step={step as Step & { kind: QuizKind }} session={session} onLeaving={onLeaving} />
+        )}
       </main>
     </div>
   );
@@ -356,17 +401,35 @@ const KIND_LABEL: Record<QuizKind, string> = {
   recall: "看图，写出这个词",
 };
 
-function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: ActiveSession }) {
+function Quiz({ step, session, onLeaving }: { step: Step & { kind: QuizKind }; session: ActiveSession; onLeaving: () => void }) {
   const atlas = useAtlas();
-  const ref = atlas.byId.get(step.id)!;
-  const { entry } = useEntry(step.id);
+  const ref = atlas.byId.get(step.id);
+  const { entry } = useEntry(ref ? step.id : null);
   const settings = useStore((s) => s.settings);
   const pending = session.pending;
   const elapsed = useStepTimer();
   const playback = usePlaybackState();
   const altAccent = settings.accent === "uk" ? "us" : "uk";
   const [hints, setHints] = useState(0);
-  const options = useMemo(() => (step.options ?? []).map((id) => atlas.byId.get(id)!).filter(Boolean), [atlas, step.options]);
+  const options = useMemo(
+    () => (step.options ?? []).map((id) => atlas.byId.get(id)).filter((w): w is WordRef => Boolean(w)),
+    [atlas, step.options],
+  );
+  const isChoiceStep = step.kind !== "spell" && step.kind !== "recall";
+  const stepMalformed = !ref || (isChoiceStep && options.length < 2);
+
+  useEffect(() => {
+    if (!stepMalformed) return;
+    let emptied = false;
+    const previewPruned = pruneSessionMissingWords(store.get().progress.session, (id) => atlas.byId.has(id));
+    if (!previewPruned) onLeaving();
+    store.progress((p) => {
+      const pruned = pruneSessionMissingWords(p.session, (id) => atlas.byId.has(id));
+      emptied = !pruned;
+      return { ...p, session: pruned };
+    });
+    if (emptied) go({ page: "today" }, null, true);
+  }, [stepMalformed, atlas, onLeaving]);
 
   const submit = useCallback(
     (value: string, correct: boolean) => {
@@ -444,7 +507,7 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
     keys.R = replayNormal;
     keys.s = replaySlow;
     keys.S = replaySlow;
-  } else if (step.kind !== "spell" && step.kind !== "recall") {
+  } else if (ref && step.kind !== "spell" && step.kind !== "recall") {
     options.forEach((o, i) => (keys[String(i + 1)] = () => submit(o.id, o.id === ref.id)));
     if (step.kind === "listen" || step.kind === "meaning") {
       keys.r = replayNormal;
@@ -455,7 +518,7 @@ function Quiz({ step, session }: { step: Step & { kind: QuizKind }; session: Act
   }
   useKeys(keys);
 
-  if (!entry) return <span className="spinner" />;
+  if (!ref || !entry || stepMalformed) return <span className="spinner" />;
   const sentence = entry.ex[0] ? gap(entry.ex[0].en, entry.w) : null;
   // 易混词对的配对词（如有）：答错选了它时在反馈里点明，帮助形成辨析。
   const partnerWord = confusablePartner(entry.w);
@@ -821,7 +884,7 @@ function Feedback({ entry, refw, correct, onNext, showImageFeedback = false, con
   );
 }
 
-function Summary({ session }: { session: ActiveSession }) {
+function Summary({ session, onDone }: { session: ActiveSession; onDone: () => void }) {
   const atlas = useAtlas();
   const accent = useStore((s) => s.settings.accent);
   const altAccent = accent === "uk" ? "us" : "uk";
@@ -829,15 +892,16 @@ function Summary({ session }: { session: ActiveSession }) {
     if (store.get().settings.sfx) void cue("complete");
   }, []);
   const stats = sessionStats(session);
-  const words = [...new Set(session.steps.map((s) => s.id))].map((id) => atlas.byId.get(id)!).filter(Boolean);
+  const words = [...new Set(session.steps.map((s) => s.id))]
+    .map((id) => atlas.byId.get(id))
+    .filter((w): w is WordRef => Boolean(w));
   const wrong = words.filter((w) => session.graded[w.id] === Rating.Again);
   const selfRatings = Object.values(session.selfRated ?? {});
   const knownCount = selfRatings.filter((rating) => rating === "known").length;
   const forgotCount = selfRatings.filter((rating) => rating === "forgot").length;
   const minutes = Math.max(1, Math.round(((session.finished ?? Date.now()) - session.started) / 60000));
   const done = () => {
-    store.progress((p) => ({ ...p, session: null }));
-    go({ page: "today" });
+    onDone();
   };
   const again = () => {
     const { progress, settings } = store.get();
@@ -902,6 +966,7 @@ function Summary({ session }: { session: ActiveSession }) {
           ))}
         </ul>
         <p className="summary-note">FSRS 已为每个词排好下次相遇的时间。答错的词，会更早回来。</p>
+        <MicroReadingCard session={session} words={words} />
         <div className="summary-actions">
           {wrong.length > 0 && (
             <button className="btn btn-ghost" onClick={again}>

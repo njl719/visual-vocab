@@ -1,4 +1,4 @@
-import { createEmptyCard, fsrs, Rating, State, type Card, type Grade } from "ts-fsrs";
+import { clipParameters, createEmptyCard, default_w, fsrs, Rating, State, type Card, type Grade } from "ts-fsrs";
 
 /** Serialized FSRS card. Dates are epoch milliseconds to keep backups small and JSON-safe. */
 export interface CardState {
@@ -16,15 +16,54 @@ export interface CardState {
   seen: number;
 }
 
+/** Compact historical review log used for personal FSRS calibration and stubborn-word detection. */
+export interface ReviewLogEntry {
+  id: string;
+  at: number;
+  g: Grade;
+  st: 0 | 1 | 2 | 3;
+  s: number;
+  d: number;
+  /** Actual elapsed days since the previous review (0 on first exposure). */
+  el: number;
+}
+
 export { Rating };
 export type { Grade };
 
-const schedulers = new Map<number, ReturnType<typeof fsrs>>();
-const scheduler = (retention: number) => {
-  let s = schedulers.get(retention);
+export const DEFAULT_FSRS_WEIGHTS: readonly number[] = [...default_w];
+
+/** Validate and clamp a 21-parameter FSRS-6 weight vector using ts-fsrs bounds. */
+export function sanitizeFsrsWeights(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== default_w.length) return undefined;
+  const nums: number[] = [];
+  for (const item of raw) {
+    if (typeof item !== "number" || !Number.isFinite(item)) return undefined;
+    nums.push(item);
+  }
+  const clipped = clipParameters(nums, 1, true);
+  return clipped.map((n) => Math.round(n * 10000) / 10000);
+}
+
+const schedulers = new Map<string, ReturnType<typeof fsrs>>();
+const scheduler = (retention: number, weights?: readonly number[]) => {
+  const safeW = weights ? sanitizeFsrsWeights(weights) : undefined;
+  const key = `${retention}|${safeW ? safeW.join(",") : "default"}`;
+  let s = schedulers.get(key);
   if (!s) {
-    s = fsrs({ request_retention: retention, enable_fuzz: true, enable_short_term: true, learning_steps: ["1m", "10m"], relearning_steps: ["10m"] });
-    schedulers.set(retention, s);
+    if (schedulers.size >= 16) {
+      const oldest = schedulers.keys().next().value;
+      if (oldest) schedulers.delete(oldest);
+    }
+    s = fsrs({
+      request_retention: retention,
+      ...(safeW ? { w: safeW } : {}),
+      enable_fuzz: true,
+      enable_short_term: true,
+      learning_steps: ["1m", "10m"],
+      relearning_steps: ["10m"],
+    });
+    schedulers.set(key, s);
   }
   return s;
 };
@@ -56,16 +95,41 @@ const fromCard = (c: Card, seen: number): CardState => ({
   seen,
 });
 
-export function review(prev: CardState | undefined, grade: Grade, now: number, retention = 0.9): CardState {
+export function review(
+  prev: CardState | undefined,
+  grade: Grade,
+  now: number,
+  retention = 0.9,
+  weights?: readonly number[],
+): CardState {
   const card = prev ? toCard(prev) : createEmptyCard(new Date(now));
-  const next = scheduler(retention).next(card, new Date(now), grade).card;
+  const next = scheduler(retention, weights).next(card, new Date(now), grade).card;
   return fromCard(next, prev?.seen ?? now);
 }
 
+/** Build a compact ReviewLogEntry describing the pre-review state and actual elapsed interval. */
+export function buildReviewLog(id: string, prev: CardState | undefined, grade: Grade, now: number): ReviewLogEntry {
+  const elapsedDays = prev?.last && now > prev.last ? Math.round(((now - prev.last) / 86_400_000) * 1000) / 1000 : 0;
+  return {
+    id,
+    at: now,
+    g: grade,
+    st: prev?.st ?? 0,
+    s: prev ? Math.round(prev.s * 1000) / 1000 : 0,
+    d: prev ? Math.round(prev.d * 1000) / 1000 : 0,
+    el: Math.max(0, elapsedDays),
+  };
+}
+
 /** Next interval for each grade, for button labels. */
-export function preview(prev: CardState | undefined, now: number, retention = 0.9): Record<Grade, number> {
+export function preview(
+  prev: CardState | undefined,
+  now: number,
+  retention = 0.9,
+  weights?: readonly number[],
+): Record<Grade, number> {
   const card = prev ? toCard(prev) : createEmptyCard(new Date(now));
-  const p = scheduler(retention).repeat(card, new Date(now));
+  const p = scheduler(retention, weights).repeat(card, new Date(now));
   return {
     [Rating.Again]: p[Rating.Again].card.due.getTime() - now,
     [Rating.Hard]: p[Rating.Hard].card.due.getTime() - now,
@@ -74,8 +138,8 @@ export function preview(prev: CardState | undefined, now: number, retention = 0.
   } as Record<Grade, number>;
 }
 
-export function retrievability(c: CardState, now: number, retention = 0.9) {
-  return scheduler(retention).get_retrievability(toCard(c), new Date(now), false) as number;
+export function retrievability(c: CardState, now: number, retention = 0.9, weights?: readonly number[]) {
+  return scheduler(retention, weights).get_retrievability(toCard(c), new Date(now), false) as number;
 }
 
 /** Long-term memory: the card would still be recalled with 90% odds three weeks after review. */

@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from "react";
 import type { Accent } from "../atlas/types";
-import type { CardState, Grade } from "./srs";
+import { normalize } from "../lib/text";
+import { createCustomWord, sanitizeCustomWords, type CustomWord, type CustomWordDraft } from "./customWords";
+import { sanitizeFsrsWeights, type CardState, type Grade, type ReviewLogEntry } from "./srs";
 
 export type QuizKind = "meaning" | "picture" | "listen" | "spell" | "recall";
 export type Step = { id: string; kind: "intro" } | { id: string; kind: QuizKind; retry?: boolean; options?: string[] };
 
 export type IntroRating = "known" | "forgot";
 export type ImageFeedback = "clear" | "unclear" | "misleading";
+export type SessionMode = "normal" | "drill-leech" | "drill-confusable" | "drill-polysemy" | "drill-combined" | "drill-custom";
 
 export interface ActiveSession {
   id: string;
@@ -19,6 +22,9 @@ export interface ActiveSession {
   selfRated?: Record<string, IntroRating>;
   newIds: string[];
   reviewIds: string[];
+  /** Optional drill/custom session tag for runner banner & summary context. */
+  mode?: SessionMode;
+  label?: string;
   /** Answer shown but not yet continued; survives reload without double counting. */
   pending?: { correct: boolean; value: string };
   finished?: number;
@@ -61,6 +67,12 @@ export interface Progress {
   feedbackUpdatedAt?: Record<string, number>;
   /** Per-word latest mistake timestamps for deterministic newest-first merging. */
   mistakeUpdatedAt?: Record<string, number>;
+  /** Chronological compact review history used for personal FSRS parameter calibration. */
+  reviewLogs?: ReviewLogEntry[];
+  /** User-imported reading vocabulary integrated into FSRS review & Atlas. */
+  customWords?: CustomWord[];
+  /** Per-custom-word mutation/deletion timestamps for deterministic cross-device merging. */
+  customWordUpdatedAt?: Record<string, number>;
   /** Monotonic epoch bumped on explicit replace-restore or progress reset. */
   resetEpoch?: number;
 }
@@ -70,7 +82,18 @@ export interface Settings {
   speechRate: number;
   autoplay: boolean;
   dailyNew: number;
+  /** Max daily due reviews queued per day (0 = unlimited) for anti-avalanche backlog protection. */
+  dailyReviewCap: number;
+  /** When enabled, smooths overdue backlog surges and throttles new words automatically. */
+  backlogProtection: boolean;
   retention: number;
+  /** Optional calibrated 21-parameter FSRS-6 weight vector from historical review logs. */
+  fsrsWeights?: number[];
+  /** Timestamp when personal FSRS parameters were last calibrated. */
+  fsrsCalibratedAt?: number;
+  /** Daily study reminder toggle & HH:MM wall-clock time (used by Capacitor local notifications & ICS export). */
+  reminderEnabled: boolean;
+  reminderTime: string;
   theme: "system" | "light" | "dark";
   sfx: boolean;
   spell: boolean;
@@ -89,7 +112,11 @@ export const defaultSettings: Settings = {
   speechRate: 1,
   autoplay: true,
   dailyNew: 10,
+  dailyReviewCap: 80,
+  backlogProtection: true,
   retention: 0.9,
+  reminderEnabled: false,
+  reminderTime: "21:00",
   theme: "dark",
   sfx: true,
   spell: false,
@@ -119,6 +146,9 @@ export const emptyProgress = (datasetId: string): Progress => ({
   bookmarkUpdatedAt: {},
   feedbackUpdatedAt: {},
   mistakeUpdatedAt: {},
+  reviewLogs: [],
+  customWords: [],
+  customWordUpdatedAt: {},
   resetEpoch: 0,
 });
 
@@ -198,6 +228,24 @@ export function sanitizeProgress(v: unknown, datasetId: string): Progress {
   out.bookmarkUpdatedAt = sanitizeMap(v.bookmarkUpdatedAt);
   out.feedbackUpdatedAt = sanitizeMap(v.feedbackUpdatedAt);
   out.mistakeUpdatedAt = sanitizeMap(v.mistakeUpdatedAt);
+  out.customWordUpdatedAt = sanitizeMap(v.customWordUpdatedAt);
+  if (Array.isArray(v.reviewLogs)) {
+    out.reviewLogs = v.reviewLogs
+      .filter(
+        (item): item is ReviewLogEntry =>
+          isObj(item) &&
+          typeof item.id === "string" &&
+          item.id.length > 0 &&
+          num(item.at, 0) &&
+          [1, 2, 3, 4].includes(item.g as number) &&
+          [0, 1, 2, 3].includes(item.st as number) &&
+          num(item.s, 0) &&
+          num(item.d, 0, 11) &&
+          num(item.el, 0),
+      )
+      .slice(-5000);
+  }
+  out.customWords = sanitizeCustomWords(v.customWords);
   if (num(v.resetEpoch, 0)) out.resetEpoch = v.resetEpoch as number;
   if (isObj(v.imageFeedback)) {
     for (const [id, rating] of Object.entries(v.imageFeedback)) {
@@ -245,7 +293,14 @@ export function sanitizeSettings(v: unknown): Settings {
   if (num(v.speechRate, 0.5, 1.5)) s.speechRate = Math.round((v.speechRate as number) * 100) / 100;
   if (typeof v.autoplay === "boolean") s.autoplay = v.autoplay;
   if (num(v.dailyNew, 0, 200)) s.dailyNew = Math.round(v.dailyNew as number);
+  if (v.dailyReviewCap === 0 || num(v.dailyReviewCap, 20, 300)) s.dailyReviewCap = Math.round(v.dailyReviewCap as number);
+  if (typeof v.backlogProtection === "boolean") s.backlogProtection = v.backlogProtection;
   if (num(v.retention, 0.7, 0.97)) s.retention = v.retention as number;
+  const fsrsW = sanitizeFsrsWeights(v.fsrsWeights);
+  if (fsrsW) s.fsrsWeights = fsrsW;
+  if (num(v.fsrsCalibratedAt, 1)) s.fsrsCalibratedAt = v.fsrsCalibratedAt as number;
+  if (typeof v.reminderEnabled === "boolean") s.reminderEnabled = v.reminderEnabled;
+  if (typeof v.reminderTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v.reminderTime)) s.reminderTime = v.reminderTime;
   if (v.theme === "system" || v.theme === "light" || v.theme === "dark") s.theme = v.theme;
   if (typeof v.sfx === "boolean") s.sfx = v.sfx;
   if (typeof v.spell === "boolean") s.spell = v.spell;
@@ -387,6 +442,18 @@ export const store = {
     const bookmarkUpdatedAt = { ...(next.bookmarkUpdatedAt ?? {}) };
     const feedbackUpdatedAt = { ...(next.feedbackUpdatedAt ?? {}) };
     const mistakeUpdatedAt = { ...(next.mistakeUpdatedAt ?? {}) };
+    const customWordUpdatedAt = { ...(next.customWordUpdatedAt ?? {}) };
+
+    if (next.customWords !== previous.customWords) {
+      const prevMap = new Map((previous.customWords ?? []).map((w) => [w.id, w]));
+      const nextMap = new Map((next.customWords ?? []).map((w) => [w.id, w]));
+      for (const [id, item] of nextMap) {
+        if (prevMap.get(id) !== item) customWordUpdatedAt[id] = now;
+      }
+      for (const id of prevMap.keys()) {
+        if (!nextMap.has(id)) customWordUpdatedAt[id] = now;
+      }
+    }
 
     if (next.cards !== previous.cards) {
       for (const id of Object.keys(next.cards)) {
@@ -455,6 +522,7 @@ export const store = {
         bookmarkUpdatedAt,
         feedbackUpdatedAt,
         mistakeUpdatedAt,
+        customWordUpdatedAt,
       },
     };
     emit();
@@ -488,6 +556,183 @@ export function toggleBookmark(id: string) {
     ...p,
     bookmarks: p.bookmarks.includes(id) ? p.bookmarks.filter((x) => x !== id) : [id, ...p.bookmarks],
   }));
+}
+
+export function addBookmarksBatch(ids: readonly string[]) {
+  if (!ids.length) return;
+  store.progress((p) => {
+    const existing = new Set(p.bookmarks);
+    const fresh: string[] = [];
+    for (const id of ids) {
+      if (id && !existing.has(id)) {
+        existing.add(id);
+        fresh.push(id);
+      }
+    }
+    if (!fresh.length) return p;
+    return { ...p, bookmarks: [...fresh, ...p.bookmarks].slice(0, 20000) };
+  });
+}
+
+export function upsertCustomWord(draft: CustomWordDraft, existingId?: string): CustomWord | null {
+  const now = Date.now();
+  const listNow = store.get().progress.customWords ?? [];
+  const normWord = normalize(draft.word);
+  const lowerWord = draft.word.trim().toLowerCase();
+  const existing = existingId
+    ? listNow.find((w) => w.id === existingId)
+    : listNow.find((w) => w.word.toLowerCase() === lowerWord || (normWord && normalize(w.word) === normWord));
+  const created = createCustomWord(draft, now, existing?.id);
+  if (!created) return null;
+  const record: CustomWord = existing ? { ...created, createdAt: existing.createdAt, updatedAt: now } : created;
+  store.progress((p) => {
+    const list = p.customWords ?? [];
+    const nextList = existing
+      ? list.map((w) => (w.id === existing.id ? record : w))
+      : [record, ...list].slice(0, 2000);
+    return { ...p, customWords: nextList };
+  });
+  return record;
+}
+
+export function pruneSessionMissingWords(
+  session: ActiveSession | null,
+  hasWord: (id: string) => boolean,
+): ActiveSession | null {
+  if (!session) return null;
+  const nextSteps: Step[] = [];
+  let removedBeforeIndex = 0;
+  let currentStepRemoved = false;
+  let currentPendingInvalid = false;
+
+  session.steps.forEach((step, idx) => {
+    if (!step || typeof step.id !== "string" || !hasWord(step.id)) {
+      if (idx < session.index) removedBeforeIndex++;
+      if (idx === session.index) currentStepRemoved = true;
+      return;
+    }
+    const isChoice = step.kind === "meaning" || step.kind === "picture" || step.kind === "listen";
+    if (isChoice || ("options" in step && Array.isArray(step.options))) {
+      const rawOptions = "options" in step && Array.isArray(step.options) ? step.options : null;
+      const filteredOptions = rawOptions ? rawOptions.filter(hasWord) : [];
+      if (!rawOptions || filteredOptions.length < 2 || !filteredOptions.includes(step.id)) {
+        if (idx < session.index) removedBeforeIndex++;
+        if (idx === session.index) currentStepRemoved = true;
+        return;
+      }
+      if (
+        idx === session.index &&
+        session.pending &&
+        step.kind !== "spell" &&
+        step.kind !== "recall" &&
+        !hasWord(session.pending.value)
+      ) {
+        currentPendingInvalid = true;
+      }
+      nextSteps.push(
+        filteredOptions.length === rawOptions.length ? step : { ...step, options: filteredOptions },
+      );
+      return;
+    }
+    nextSteps.push(step);
+  });
+
+  if (nextSteps.length === 0) return null;
+
+  const nextIndex = Math.max(0, Math.min(nextSteps.length, session.index - removedBeforeIndex));
+  const nextNewIds = session.newIds.filter(hasWord);
+  const nextReviewIds = session.reviewIds.filter(hasWord);
+  const nextGraded: Record<string, Grade> = {};
+  for (const [k, v] of Object.entries(session.graded)) {
+    if (hasWord(k)) nextGraded[k] = v;
+  }
+  let nextSelfRated: Record<string, IntroRating> | undefined;
+  if (session.selfRated) {
+    const filtered: Record<string, IntroRating> = {};
+    for (const [k, v] of Object.entries(session.selfRated)) {
+      if (hasWord(k)) filtered[k] = v;
+    }
+    if (Object.keys(filtered).length) nextSelfRated = filtered;
+  }
+  const atEnd = nextIndex >= nextSteps.length;
+  const nextPending = currentStepRemoved || currentPendingInvalid || atEnd ? undefined : session.pending;
+  const nextFinished = session.finished ?? (atEnd ? Date.now() : undefined);
+
+  const unchanged =
+    nextSteps.length === session.steps.length &&
+    nextSteps.every((s, i) => s === session.steps[i]) &&
+    nextIndex === session.index &&
+    nextNewIds.length === session.newIds.length &&
+    nextReviewIds.length === session.reviewIds.length &&
+    Object.keys(nextGraded).length === Object.keys(session.graded).length &&
+    nextPending === session.pending &&
+    nextFinished === session.finished &&
+    (nextSelfRated ? Object.keys(nextSelfRated).length : 0) ===
+      (session.selfRated ? Object.keys(session.selfRated).length : 0);
+  if (unchanged) return session;
+
+  const next: ActiveSession = {
+    ...session,
+    steps: nextSteps,
+    index: nextIndex,
+    graded: nextGraded,
+    newIds: nextNewIds,
+    reviewIds: nextReviewIds,
+    pending: nextPending,
+    finished: nextFinished,
+  };
+  if (nextSelfRated) next.selfRated = nextSelfRated;
+  else delete next.selfRated;
+  return next;
+}
+
+export function addCustomWordsBatch(drafts: readonly CustomWordDraft[]): CustomWord[] {
+  const now = Date.now();
+  const added: CustomWord[] = [];
+  store.progress((p) => {
+    const existing = p.customWords ?? [];
+    const existingByWord = new Set<string>();
+    for (const w of existing) {
+      existingByWord.add(w.word.toLowerCase());
+      const norm = normalize(w.word);
+      if (norm) existingByWord.add(norm);
+    }
+    const fresh: CustomWord[] = [];
+    drafts.forEach((d, idx) => {
+      const cw = createCustomWord(d, now + idx);
+      if (!cw) return;
+      const lower = cw.word.toLowerCase();
+      const norm = normalize(cw.word);
+      if (existingByWord.has(lower) || (norm && existingByWord.has(norm))) return;
+      existingByWord.add(lower);
+      if (norm) existingByWord.add(norm);
+      fresh.push(cw);
+      added.push(cw);
+    });
+    if (!fresh.length) return p;
+    return { ...p, customWords: [...fresh, ...existing].slice(0, 2000) };
+  });
+  return added;
+}
+
+export function removeCustomWord(id: string) {
+  store.progress((p) => {
+    const nextCustom = (p.customWords ?? []).filter((w) => w.id !== id);
+    const nextCards = { ...p.cards };
+    delete nextCards[id];
+    const nextFeedback = { ...p.imageFeedback };
+    delete nextFeedback[id];
+    const nextSession = pruneSessionMissingWords(p.session, (wid) => wid !== id);
+    return {
+      ...p,
+      customWords: nextCustom,
+      cards: nextCards,
+      imageFeedback: nextFeedback,
+      bookmarks: p.bookmarks.filter((x) => x !== id),
+      mistakes: p.mistakes.filter((x) => x !== id),
+      session: nextSession,
+    };
+  });
 }
 
 /* ---------- backup ---------- */

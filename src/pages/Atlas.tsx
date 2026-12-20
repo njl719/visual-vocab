@@ -1,24 +1,29 @@
-import { Grid3x3, List, RotateCcw, Search, Sparkles, X } from "lucide-react";
+import { BookPlus, Grid3x3, List, RotateCcw, Search, Sparkles, X } from "lucide-react";
 import { LazyGalaxy as Galaxy } from "../galaxy/LazyGalaxy";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
+import { isPolysemyWord } from "../lib/kaoyanExam";
 import { buildImageFallbackUrl, mediaUrl, prefetchImagesBounded } from "../lib/media";
 import { MEDIA, type WordRef } from "../atlas/types";
 import { morphFrom } from "../lib/motion";
 import { go, openWord, type Route } from "../lib/router";
+import { isCustomWordId } from "../store/customWords";
 import { isMastered } from "../store/srs";
 import { useStore } from "../store/store";
+import { CustomWordModal } from "../ui/CustomWordModal";
 import { Illustration } from "../ui/Illustration";
 import { searchAtlas } from "../ui/Palette";
 import { Speak } from "../ui/Speak";
 
-type Status = "all" | "new" | "learning" | "mastered" | "saved";
+type Status = "all" | "new" | "learning" | "mastered" | "saved" | "polysemy" | "custom";
 const STATUS: [Status, string][] = [
   ["all", "全部"],
   ["new", "未学"],
   ["learning", "学习中"],
   ["mastered", "已掌握"],
   ["saved", "收藏"],
+  ["polysemy", "熟词僻义"],
+  ["custom", "生词本"],
 ];
 
 type MediaFilter = "all" | "illustrated" | "unillustrated";
@@ -46,6 +51,8 @@ export function AtlasPage({
   const atlas = useAtlas();
   const cards = useStore((s) => s.progress.cards);
   const bookmarks = useStore((s) => s.progress.bookmarks);
+  const customCount = useStore((s) => (s.progress.customWords ?? []).length);
+  const [customModalOpen, setCustomModalOpen] = useState(false);
   const [q, setQ] = useState(route.q ?? "");
   const [status, setStatus] = useState<Status>("all");
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
@@ -124,6 +131,8 @@ export function AtlasPage({
       if (status === "learning") return !!c && !isMastered(c);
       if (status === "mastered") return isMastered(c);
       if (status === "saved") return saved.has(w.id);
+      if (status === "polysemy") return isPolysemyWord(w.word, atlas.peek(w.id));
+      if (status === "custom") return isCustomWordId(w.id);
       return true;
     });
   }, [atlas, q, topic, level, status, mediaFilter, cards, bookmarks]);
@@ -153,25 +162,30 @@ export function AtlasPage({
             {atlas.examples.toLocaleString()} 条例句 · {atlas.illustrated.toLocaleString()} 个可用插图 · 英美音标与发音 · 按 {atlas.topics.length} 大分册整理
           </p>
         </div>
-        <label className="search">
-          <Search size={19} />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="搜索单词或中文释义"
-            spellCheck={false}
-            autoComplete="off"
-          />
-          {q && (
-            <button
-              className="icon-btn"
-              onClick={() => setQ("")}
-              aria-label="清空搜索"
-            >
-              <X size={16} />
-            </button>
-          )}
-        </label>
+        <div className="atlas-head-tools">
+          <label className="search">
+            <Search size={19} />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="搜索单词或中文释义"
+              spellCheck={false}
+              autoComplete="off"
+            />
+            {q && (
+              <button
+                className="icon-btn"
+                onClick={() => setQ("")}
+                aria-label="清空搜索"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </label>
+          <button type="button" className="btn btn-primary atlas-import-btn" onClick={() => setCustomModalOpen(true)}>
+            <BookPlus size={17} /> 导入真题生词{customCount > 0 ? ` (${customCount})` : ""}
+          </button>
+        </div>
       </header>
 
       <div className="filters">
@@ -342,6 +356,7 @@ export function AtlasPage({
       ) : (
         <VirtualList items={list} cards={cards} />
       )}
+      <CustomWordModal open={customModalOpen} onClose={() => setCustomModalOpen(false)} />
     </div>
   );
 }
