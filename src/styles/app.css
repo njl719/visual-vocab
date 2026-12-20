@@ -198,8 +198,15 @@ button {
   padding: 0;
   -webkit-tap-highlight-color: transparent;
 }
+button,
+a,
+.tile,
+.row,
+[role="button"] {
+  touch-action: manipulation;
+}
 button:disabled {
-  cursor: default;
+  cursor: not-allowed;
 }
 a {
   color: inherit;
@@ -480,9 +487,13 @@ code {
   white-space: nowrap;
   transition: all 0.2s var(--ease);
 }
-.chip-btn:hover {
+.chip-btn:hover:not(:disabled) {
   border-color: var(--ink-4);
   color: var(--ink);
+  background: var(--card-2);
+}
+.chip-btn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 .chip-btn.is-on {
   background: var(--ink);
@@ -520,14 +531,17 @@ code {
   white-space: nowrap;
   transition: all 0.22s var(--ease);
 }
-.segmented button:hover {
+.segmented button:hover:not(:disabled) {
   color: var(--ink);
+}
+.segmented button:active:not(:disabled) {
+  transform: scale(0.95);
 }
 .segmented button.is-on {
   background: var(--card);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line);
 }
 .segmented-icons button {
   width: 36px;
@@ -2209,41 +2223,86 @@ code {
 
 .wotd {
   display: grid;
-  grid-template-columns: 132px 1fr;
-  gap: 20px;
-  align-items: start;
+  grid-template-columns: 88px minmax(0, 1fr);
+  grid-template-areas:
+    "art head"
+    "pron pron"
+    "meta meta";
+  column-gap: 16px;
+  row-gap: 12px;
+  align-items: center;
   cursor: pointer;
-  transition: transform 0.35s var(--spring), box-shadow 0.3s;
+  transition: transform 0.3s var(--spring), box-shadow 0.3s, border-color 0.25s;
 }
 .wotd:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-lg);
+  border-color: var(--line-strong);
+}
+.wotd:active {
+  transform: scale(0.99);
 }
 .wotd-art {
-  border-radius: 18px;
+  grid-area: art;
+  border-radius: 16px;
 }
-.wotd-body {
+.wotd-head {
+  grid-area: head;
+  min-width: 0;
+}
+.wotd-pron {
+  grid-area: pron;
+  min-width: 0;
+}
+.wotd-pron .pron {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wotd-pron .speak {
+  max-width: 100%;
+}
+.wotd-meta {
+  grid-area: meta;
   min-width: 0;
 }
 .wotd-word {
-  font: 700 38px/1.05 var(--word-font);
-  letter-spacing: -0.03em;
-  margin: 8px 0 10px;
-  overflow-wrap: anywhere;
+  font: 700 clamp(26px, 7.2vw, 38px) / 1.08 var(--word-font);
+  letter-spacing: -0.025em;
+  margin-top: 6px;
+  overflow-wrap: break-word;
 }
 .wotd-zh {
-  margin-top: 10px;
   font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
 }
 .wotd-ex {
   margin-top: 8px;
-  font: italic 400 16px/1.5 var(--serif);
+  font: italic 400 15.5px/1.55 var(--serif);
   color: var(--ink-2);
 }
 @media (min-width: 560px) {
   .wotd {
-    grid-template-columns: 200px 1fr;
-    gap: 26px;
+    grid-template-columns: 188px minmax(0, 1fr);
+    grid-template-areas:
+      "art head"
+      "art pron"
+      "art meta";
+    column-gap: 24px;
+    row-gap: 8px;
+    align-content: start;
+    align-items: start;
+  }
+  .wotd-art {
+    border-radius: 18px;
+  }
+  .wotd-word {
+    font-size: 36px;
+    margin: 6px 0 4px;
+  }
+  .wotd-zh {
+    margin-top: 4px;
   }
 }
 
@@ -2751,6 +2810,9 @@ code {
 .tile:hover {
   border-color: var(--line-strong);
   box-shadow: 0 22px 40px -24px rgba(30, 38, 64, 0.45);
+}
+.tile:active {
+  opacity: 0.94;
 }
 .tile .illo {
   border-radius: 16px;
@@ -3284,21 +3346,40 @@ button.confuse-card:hover {
 }
 @media (min-width: 760px) {
   .learn-actions {
-    justify-content: flex-end;
+    justify-content: space-between;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    margin-top: 18px;
   }
   .learn-actions .btn {
     flex: 0 0 auto;
-    min-width: 260px;
+    min-width: 180px;
   }
   .learn-actions .intro-rating-actions {
-    flex: 0 1 460px;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
   }
   .learn-actions .intro-rating-actions .btn {
+    width: auto;
+    min-width: 128px;
+    height: 46px;
+    padding: 0 22px;
+    font-size: 15px;
+  }
+  .learn-actions .intro-rating-actions .btn-skip-mastered {
     min-width: 0;
+    height: 46px;
+    padding: 0 16px;
+    font-size: 13.5px;
   }
   .hint-keys {
     display: inline-flex;
     order: -1;
+    flex-wrap: wrap;
+    white-space: nowrap;
   }
 }
 
@@ -3945,6 +4026,11 @@ button.confuse-card:hover {
 }
 .mode-card:hover {
   border-color: var(--ink-4);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.mode-card:active {
+  transform: scale(0.975);
 }
 .mode-card.is-on {
   border-color: var(--ink);
@@ -4148,6 +4234,22 @@ button.confuse-card:hover {
   aspect-ratio: 1;
   border-radius: 4px;
   background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: transform 0.15s var(--ease), background-color 0.2s;
+}
+:root[data-theme="dark"] .heatmap span:not(.h1):not(.h2):not(.h3):not(.h4):not(.hx) {
+  background: rgba(242, 235, 221, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(242, 235, 221, 0.05);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .heatmap span:not(.h1):not(.h2):not(.h3):not(.h4):not(.hx) {
+    background: rgba(242, 235, 221, 0.06);
+    box-shadow: inset 0 0 0 1px rgba(242, 235, 221, 0.05);
+  }
+}
+.heatmap .hx {
+  background: transparent;
+  box-shadow: none;
 }
 .heatmap .h1 {
   background: color-mix(in oklab, var(--sage) 35%, var(--paper-2));
@@ -4212,6 +4314,11 @@ button.confuse-card:hover {
   display: grid;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 200px;
+}
+.field > :last-child {
+  flex-shrink: 0;
+  max-width: 100%;
 }
 .field b {
   font-weight: 600;
@@ -5267,8 +5374,13 @@ a:hover .mark-needle,
   }
 }
 @media (min-width: 900px) {
-  .galaxy-panel {
-    grid-column: 1 / -1;
+  .today-grid .galaxy-panel {
+    min-height: 100%;
+    display: flex;
+    align-items: center;
+  }
+  .today-grid .galaxy-panel-copy {
+    padding: 28px 30px;
   }
 }
 /* Gold marks the things that are "lit". */
@@ -5571,53 +5683,74 @@ a:hover .mark-needle,
 }
 
 /* Stubborn Word Drills Panel on Today */
+.drills-panel {
+  display: flex;
+  flex-direction: column;
+}
+.drills-head {
+  gap: 10px;
+  flex-wrap: nowrap;
+}
 .drills-panel .panel-head .eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+}
+.drills-import-link {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 13px;
 }
 
 .drills-lede {
-  margin: 4px 0 12px;
+  margin: 4px 0 14px;
   font-size: 13.5px;
+  text-wrap: balance;
 }
 
 .drill-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .drill-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  padding: 12px;
+  gap: 5px;
+  padding: 13px 12px;
   border-radius: var(--r);
   background: var(--card-2);
   border: 1px solid var(--line);
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition: transform 0.18s var(--ease), border-color 0.18s var(--ease), background 0.18s var(--ease);
+  transition: transform 0.2s var(--spring), border-color 0.18s var(--ease), background 0.18s var(--ease), box-shadow 0.2s var(--ease);
 }
 
 .drill-card:hover:not(:disabled) {
-  transform: translateY(-1px);
+  transform: translateY(-2px);
   border-color: var(--ochre);
   background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+.drill-card:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .drill-card:disabled {
-  opacity: 0.5;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
 .drill-card b {
-  font-size: 13.5px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
 }
 
 .drill-card strong {
@@ -5625,6 +5758,15 @@ a:hover .mark-needle,
   font-size: 22px;
   line-height: 1.1;
   color: var(--ochre-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.drill-unit {
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-3);
 }
 
 .drill-card small {
@@ -5637,6 +5779,7 @@ a:hover .mark-needle,
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+  margin-top: auto;
 }
 
 /* Today's Words Micro-Reading Card in Learn Summary */
@@ -5858,6 +6001,11 @@ a:hover .mark-needle,
 
 .mr-q-opt:hover:not(:disabled) {
   border-color: var(--ochre);
+  background: var(--card-2);
+  transform: translateY(-1px);
+}
+.mr-q-opt:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .mr-q-opt.is-right {
@@ -6170,7 +6318,44 @@ a:hover .mark-needle,
 
 @media (max-width: 680px) {
   .drill-cards {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .drill-card {
+    padding: 10px;
+  }
+  .drill-card strong {
+    font-size: 19px;
+  }
+  .drill-card small {
+    display: none;
+  }
+  .section-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .section-card {
+    padding: 8px 9px;
+    border-radius: 12px;
+    gap: 5px;
+  }
+  .section-card-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+  .section-card-head b {
+    font-size: 13px;
+  }
+  .section-card-head small {
+    font-size: 10.5px;
+  }
+  .section-card-meta {
+    display: none;
+  }
+  .filters-row .segmented {
+    mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
   }
   .mr-q-options,
   .cw-row-2 {

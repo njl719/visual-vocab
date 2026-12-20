@@ -1,6 +1,6 @@
 // 词光 Visual Vocab service worker
 // 仅缓存公开静态资源；账号进度与认证/API 响应永不进入 Cache Storage。
-const VERSION = "vv-12";
+const VERSION = "vv-13";
 const SHELL_CACHE = VERSION + "-shell";
 const MEDIA_CACHE = VERSION + "-media";
 const LOCAL_CACHE = VERSION + "-local";
@@ -9,6 +9,7 @@ const TRUSTED_MEDIA_HOSTS = new Set([
   "cdn.jsdelivr.net",
   "fastly.jsdelivr.net",
   "gcore.jsdelivr.net",
+  "raw.githubusercontent.com",
 ]);
 
 function scopeRelativePath(url) {
@@ -133,10 +134,16 @@ async function staleWhileRevalidate(request, cacheName) {
 
 function canonicalMediaCacheKey(requestUrl) {
   const url = new URL(requestUrl);
-  // Share immutable pinned Word Atlas media across jsDelivr mirrors (cdn / gcore / fastly)
-  // so files fetched from gcore hit cache offline even when requested via cdn after reload.
-  if (TRUSTED_MEDIA_HOSTS.has(url.hostname) && url.pathname.includes("/word-atlas@")) {
-    return new Request(`https://cdn.jsdelivr.net${url.pathname}`, { method: "GET" });
+  // Share immutable pinned Word Atlas media across jsDelivr mirrors (cdn / gcore / fastly) and raw.githubusercontent.com
+  // so files recovered from any mirror hit cache offline seamlessly after reload.
+  if (TRUSTED_MEDIA_HOSTS.has(url.hostname)) {
+    if (url.pathname.includes("/word-atlas@")) {
+      return new Request(`https://cdn.jsdelivr.net${url.pathname}`, { method: "GET" });
+    }
+    const rawMatch = url.pathname.match(/^\/designfuchen\/word-atlas\/([^/]+)\/public\/atlas\/(.+)$/);
+    if (url.hostname === "raw.githubusercontent.com" && rawMatch) {
+      return new Request(`https://cdn.jsdelivr.net/gh/designfuchen/word-atlas@${rawMatch[1]}/public/atlas/${rawMatch[2]}`, { method: "GET" });
+    }
   }
   return new Request(url.href, { method: "GET" });
 }
@@ -234,8 +241,9 @@ async function cacheFirstBounded(request, cacheName, maxEntries) {
   const hit = (await cache.match(cacheKey)) || (await cache.match(request));
   if (hit) return hit;
   const response = await fetch(request);
-  // Never pass HTTP 206 Partial Content to Cache.put (throws TypeError in Chromium/Safari).
-  if (response.status === 200 || response.type === "opaque") {
+  // Never pass HTTP 206 Partial Content or empty opaque error bodies to Cache.put.
+  const isTrusted = TRUSTED_MEDIA_HOSTS.has(new URL(request.url).hostname);
+  if (response.status === 200 || (!isTrusted && response.type === "opaque")) {
     await safeCachePut(cache, cacheKey, response.clone(), maxEntries);
   }
   return response;
@@ -249,7 +257,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) {
     if (
       TRUSTED_MEDIA_HOSTS.has(url.hostname) &&
-      url.pathname.includes("/word-atlas@") &&
+      (url.pathname.includes("/word-atlas@") || url.pathname.startsWith("/designfuchen/word-atlas/")) &&
       /\.(webp|mp3|png|jpg|jpeg)$/i.test(url.pathname)
     ) {
       if (/\.mp3$/i.test(url.pathname)) {

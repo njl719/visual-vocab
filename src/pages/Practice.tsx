@@ -1,4 +1,4 @@
-import { Eye, Headphones, Keyboard, Lightbulb, RotateCcw, SkipForward, Type, Volume2 } from "lucide-react";
+import { ArrowRight, Eye, Headphones, Keyboard, Lightbulb, RotateCcw, SkipForward, Type, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { prefetch, useAtlas } from "../atlas/context";
 import type { Entry } from "../atlas/types";
@@ -103,7 +103,7 @@ export function Practice() {
                 : "当前词源里暂无带例句的词，可以换「单词」模式或切换来源。"}
           </p>
           <button className="btn btn-primary btn-xl" onClick={start} disabled={!pool.length}>
-            开始一轮
+            开始一轮 <ArrowRight size={18} />
           </button>
         </section>
         <section className="panel practice-side">

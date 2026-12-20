@@ -15,7 +15,12 @@ import {
   plateStyleFor,
   recordLoadedImage,
 } from "./Illustration";
-import { buildImageFallbackUrl } from "../lib/media";
+import {
+  buildImageCandidateUrls,
+  buildImageFallbackUrl,
+  recordWinningImageMirror,
+  resetWinningImageMirror,
+} from "../lib/media";
 
 test("buildCandidateSources normalizes and deduplicates primary and fallback URLs", () => {
   assert.deepEqual(buildCandidateSources(null), []);
@@ -160,4 +165,40 @@ test("loadedImageCache hydrates Illustration immediately as ok on remount and bu
     "https://fastly.jsdelivr.net/gh/designfuchen/word-atlas@abc/public/atlas/thumb/run.webp",
   );
   assert.equal(buildImageFallbackUrl("/local/visual-approved/rb27-radiate-1.webp"), null);
+});
+
+test("buildImageCandidateUrls expands all 4 mirrors including gcore and raw.githubusercontent.com and promotes the winning host", () => {
+  resetWinningImageMirror();
+  const base = "https://cdn.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp";
+  const cands = buildImageCandidateUrls(base);
+  assert.deepEqual(cands, [
+    "https://cdn.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp",
+    "https://gcore.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp",
+    "https://fastly.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp",
+    "https://raw.githubusercontent.com/designfuchen/word-atlas/abc123/public/atlas/thumb/run.webp",
+  ]);
+
+  recordWinningImageMirror("https://gcore.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp");
+  const promoted = buildImageCandidateUrls(base);
+  assert.equal(promoted[0], "https://gcore.jsdelivr.net/gh/designfuchen/word-atlas@abc123/public/atlas/thumb/run.webp");
+  assert.equal(promoted.length, 4);
+
+  recordWinningImageMirror("https://raw.githubusercontent.com/designfuchen/word-atlas/abc123/public/atlas/thumb/run.webp");
+  assert.equal(
+    buildImageCandidateUrls(base)[0],
+    "https://raw.githubusercontent.com/designfuchen/word-atlas/abc123/public/atlas/thumb/run.webp",
+  );
+  resetWinningImageMirror();
+});
+
+test("Illustration renders loading bookplate for unextracted packed media URLs", () => {
+  const html = renderToStaticMarkup(
+    createElement(Illustration, {
+      src: "/public-media/img-packs/0.zip#rb27-radiate-1.webp",
+      word: "radiate",
+      topic: 0,
+    }),
+  );
+  assert.match(html, /class="illo is-plate" data-state="loading"/);
+  assert.match(html, /class="plate"/);
 });

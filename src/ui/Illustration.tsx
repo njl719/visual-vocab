@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { parsePackedMediaUrl, peekPackedMediaUrl, resolvePackedMediaUrl } from "../lib/media";
+import {
+  buildImageCandidateUrls,
+  onPackedArchiveReady,
+  parsePackedMediaUrl,
+  peekPackedMediaUrl,
+  recordWinningImageMirror,
+  resolvePackedMediaUrl,
+} from "../lib/media";
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -53,7 +60,7 @@ const PALETTE: readonly [string, string][] = [
 const MOTIFS: readonly PlateMotif[] = ["compass", "botanical", "arch", "waves", "prism", "folio"];
 const MAX_AUTO_RETRIES = 1;
 const RETRY_DELAY_MS = 280;
-const EAGER_STALL_TIMEOUT_MS = 12000;
+const EAGER_STALL_TIMEOUT_MS = 5500;
 const MAX_LOADED_CACHE = 4000;
 
 /** Session-wide LRU of decoded image URLs so virtualized remounts paint immediately with zero shimmer flash. */
@@ -269,38 +276,53 @@ export function Illustration({
   aspect,
 }: IllustrationProps) {
   const isPackedSrc = Boolean(parsePackedMediaUrl(src));
-  const [packedResolved, setPackedResolved] = useState<{ src: string | null; url: string | null; failed: boolean }>(
+  const [packedRetrySeq, setPackedRetrySeq] = useState(0);
+  const [packedResolved, setPackedResolved] = useState<{ src: string | null; url: string | null; failed: boolean; seq: number }>(
     () => ({
       src,
       url: isPackedSrc ? peekPackedMediaUrl(src) : null,
       failed: false,
+      seq: 0,
     }),
   );
   const effectivePackedUrl = isPackedSrc
-    ? (peekPackedMediaUrl(src) ?? (packedResolved.src === src ? packedResolved.url : null))
+    ? (peekPackedMediaUrl(src) ?? (packedResolved.src === src && packedResolved.seq === packedRetrySeq ? packedResolved.url : null))
     : null;
-  const packedFailed = isPackedSrc && packedResolved.src === src && packedResolved.failed;
+  const packedFailed = isPackedSrc && packedResolved.src === src && packedResolved.seq === packedRetrySeq && packedResolved.failed;
 
   useEffect(() => {
     if (!isPackedSrc || !src) return;
-    const immediate = peekPackedMediaUrl(src);
+    const parsed = parsePackedMediaUrl(src);
+    const force = packedRetrySeq > 0;
+    const immediate = force ? null : peekPackedMediaUrl(src);
     if (immediate) {
-      setPackedResolved({ src, url: immediate, failed: false });
+      setPackedResolved({ src, url: immediate, failed: false, seq: packedRetrySeq });
       return;
     }
     let alive = true;
-    void resolvePackedMediaUrl(src).then((blobUrl) => {
+    const unsub = parsed
+      ? onPackedArchiveReady(parsed.packUrl, () => {
+          if (!alive) return;
+          const readyUrl = peekPackedMediaUrl(src);
+          if (readyUrl) setPackedResolved({ src, url: readyUrl, failed: false, seq: packedRetrySeq });
+        })
+      : null;
+    void resolvePackedMediaUrl(src, force).then((blobUrl) => {
       if (!alive) return;
-      setPackedResolved({ src, url: blobUrl, failed: !blobUrl });
+      setPackedResolved({ src, url: blobUrl, failed: !blobUrl, seq: packedRetrySeq });
     });
     return () => {
       alive = false;
+      unsub?.();
     };
-  }, [isPackedSrc, src]);
+  }, [isPackedSrc, src, packedRetrySeq]);
 
   const resolvedPrimarySrc = isPackedSrc ? effectivePackedUrl : src;
-  const candidates = useMemo(() => buildCandidateSources(resolvedPrimarySrc, fallbackSrc), [resolvedPrimarySrc, fallbackSrc]);
-  const sourceKey = (isPackedSrc && !effectivePackedUrl && !packedFailed ? `pack-loading:${src}` : candidates.join("||"));
+  const candidates = useMemo(
+    () => (isPackedSrc ? buildCandidateSources(resolvedPrimarySrc, fallbackSrc) : buildImageCandidateUrls(resolvedPrimarySrc, fallbackSrc)),
+    [isPackedSrc, resolvedPrimarySrc, fallbackSrc],
+  );
+  const sourceKey = isPackedSrc && !effectivePackedUrl && !packedFailed ? `pack-loading:${src}#${packedRetrySeq}` : candidates.join("||");
 
   const [loadState, setLoadState] = useState<LoadState>(() =>
     isPackedSrc && !effectivePackedUrl && !packedFailed
@@ -348,7 +370,10 @@ export function Illustration({
   const markLoaded = useCallback(
     (img: HTMLImageElement) => {
       const orient = classifyOrientation(img.naturalWidth, img.naturalHeight);
-      if (rawUrl) recordLoadedImage(rawUrl, orient);
+      if (rawUrl) {
+        recordLoadedImage(rawUrl, orient);
+        recordWinningImageMirror(rawUrl);
+      }
       setLoadState((prev) => {
         const base = prev.key === sourceKey ? prev : initialLoadState(sourceKey, candidates);
         if (base.status === "ok" && base.orient === orient) return base;
@@ -389,32 +414,50 @@ export function Illustration({
     }
   }, [showImg, activeUrl, effective.status, markLoaded, handleError]);
 
-  // Safety watchdog: promote cached/decoded images whose onLoad missed; NEVER kill deferred loading="lazy" images!
+  // Safety watchdog: promote cached images whose onLoad missed and fail over silently hung sockets across mirrors (even on lazy visible images).
   useEffect(() => {
     if (!showImg || effective.status !== "loading") return;
+    let tStall: number | null = null;
+    let observer: IntersectionObserver | null = null;
     const checkLoaded = () => {
       const img = imgRef.current;
       if (img && img.complete && img.naturalWidth > 0) {
         markLoaded(img);
       }
     };
+    const startStallTimer = () => {
+      if (tStall !== null) return;
+      tStall = window.setTimeout(() => {
+        const img = imgRef.current;
+        if (!img) return;
+        if (img.complete && img.naturalWidth > 0) {
+          markLoaded(img);
+        } else {
+          handleError();
+        }
+      }, EAGER_STALL_TIMEOUT_MS);
+    };
     const t1 = window.setTimeout(checkLoaded, 250);
     const t2 = window.setTimeout(checkLoaded, 1200);
-    const tStall = eager
-      ? window.setTimeout(() => {
-          const img = imgRef.current;
-          if (!img) return;
-          if (img.complete && img.naturalWidth > 0) {
-            markLoaded(img);
-          } else {
-            handleError();
+    if (eager) {
+      startStallTimer();
+    } else if (typeof IntersectionObserver !== "undefined" && imgRef.current) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            startStallTimer();
+            observer?.disconnect();
           }
-        }, EAGER_STALL_TIMEOUT_MS)
-      : null;
+        },
+        { rootMargin: "120px" },
+      );
+      observer.observe(imgRef.current);
+    }
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       if (tStall !== null) window.clearTimeout(tStall);
+      observer?.disconnect();
     };
   }, [showImg, activeUrl, effective.status, eager, markLoaded, handleError]);
 
@@ -443,6 +486,10 @@ export function Illustration({
   const handleManualRetry = useCallback(
     (e: MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
+      if (isPackedSrc) {
+        setPackedRetrySeq((n) => n + 1);
+        return;
+      }
       if (!candidates.length) return;
       setLoadState((prev) => ({
         key: sourceKey,
@@ -452,7 +499,7 @@ export function Illustration({
         status: "loading",
       }));
     },
-    [sourceKey, candidates.length],
+    [isPackedSrc, sourceKey, candidates.length],
   );
 
   const plate = useMemo(() => plateStyleFor(word, topic), [word, topic]);
@@ -530,7 +577,7 @@ export function Illustration({
             <span className="plate-word">{displayWord}</span>
             {!concealWord && meaning && <span className="plate-zh">{meaning}</span>}
             <i className="plate-rule" />
-            {effective.status === "error" && candidates.length > 0 && (
+            {effective.status === "error" && (candidates.length > 0 || isPackedSrc) && (
               <button type="button" className="plate-retry" onClick={handleManualRetry} aria-label={`重试加载 ${word} 插画`}>
                 重试加载
               </button>

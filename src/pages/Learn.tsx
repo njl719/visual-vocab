@@ -375,18 +375,18 @@ function Intro({ step }: { step: Step }) {
       <EntryView entry={entry} mode="intro" />
       <footer className="learn-actions">
         <div className="intro-rating-actions">
-          <button className="btn btn-sage btn-xl" onClick={known} autoFocus>
+          <button type="button" className="btn btn-sage btn-xl" onClick={known}>
             <Check size={19} /> 认识
           </button>
-          <button className="btn btn-terra btn-xl" onClick={forgot}>
+          <button type="button" className="btn btn-terra btn-xl" onClick={forgot}>
             <X size={19} /> 记错了
           </button>
           <button type="button" className="btn btn-ghost btn-skip-mastered" onClick={masterSkip} title="很熟的词，直接标为已掌握并跳过本轮测验（3）">
-            <FastForward size={17} /> 已掌握 · 跳过
+            <FastForward size={16} /> 已掌握 · 跳过
           </button>
         </div>
         <span className="hint-keys">
-          <kbd>1</kbd> 认识 <kbd>2</kbd> 记错了 <kbd>3</kbd> 已掌握跳过 <kbd>R</kbd> 发音 <kbd>S</kbd> 慢速{entry.ex.length > 0 && <> <kbd>E</kbd> 连读</>}
+          <kbd>1</kbd> 认识 <kbd>2</kbd> 记错了 <kbd>3</kbd> 跳过 <kbd>R</kbd> 发音 <kbd>S</kbd> 慢速{entry.ex.length > 0 && <> <kbd>E</kbd> 连读</>}
         </span>
       </footer>
     </div>

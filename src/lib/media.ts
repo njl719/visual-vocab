@@ -3,6 +3,80 @@ import { IS_PUBLIC_FULL_SITE } from "../config";
 
 const BASE = (import.meta.env?.BASE_URL ?? "/").replace(/\/$/, "") + "/";
 const WORD_ATLAS_CDN_RE = /^https:\/\/cdn\.jsdelivr\.net\/gh\/designfuchen\/word-atlas@[^/]+\/public\/atlas\/(.+)$/;
+const WORD_ATLAS_ANY_MIRROR_RE = /^https:\/\/(?:cdn|fastly|gcore)\.jsdelivr\.net\/gh\/designfuchen\/word-atlas@([^/]+)\/public\/atlas\/(.+)$|^https:\/\/raw\.githubusercontent\.com\/designfuchen\/word-atlas\/([^/]+)\/public\/atlas\/(.+)$/;
+const WORD_ATLAS_MIRROR_BASES = (ref: string, rel: string) => ({
+  "cdn.jsdelivr.net": `https://cdn.jsdelivr.net/gh/designfuchen/word-atlas@${ref}/public/atlas/${rel}`,
+  "gcore.jsdelivr.net": `https://gcore.jsdelivr.net/gh/designfuchen/word-atlas@${ref}/public/atlas/${rel}`,
+  "fastly.jsdelivr.net": `https://fastly.jsdelivr.net/gh/designfuchen/word-atlas@${ref}/public/atlas/${rel}`,
+  "raw.githubusercontent.com": `https://raw.githubusercontent.com/designfuchen/word-atlas/${ref}/public/atlas/${rel}`,
+});
+let preferredImageMirrorHost: keyof ReturnType<typeof WORD_ATLAS_MIRROR_BASES> | null = null;
+
+/** Record the mirror host that actually delivered a Word Atlas image so subsequent cards skip dead hosts immediately. */
+export function recordWinningImageMirror(url: string | null | undefined): void {
+  if (!url) return;
+  try {
+    const host = new URL(url).hostname;
+    if (
+      host === "cdn.jsdelivr.net" ||
+      host === "gcore.jsdelivr.net" ||
+      host === "fastly.jsdelivr.net" ||
+      host === "raw.githubusercontent.com"
+    ) {
+      preferredImageMirrorHost = host;
+    }
+  } catch {
+    // Ignore relative or blob URLs.
+  }
+}
+
+export function resetWinningImageMirror(): void {
+  preferredImageMirrorHost = null;
+}
+
+/** Expand a Word Atlas image URL into a deduplicated 4-mirror failover list (gcore & raw included), prioritizing the session's fastest working host. */
+export function buildImageCandidateUrls(primaryUrl: string | null | undefined, fallbackUrl?: string | null): string[] {
+  const ordered: string[] = [];
+  const push = (u: string | null | undefined) => {
+    if (typeof u !== "string") return;
+    const t = u.trim();
+    if (t && !ordered.includes(t)) ordered.push(t);
+  };
+  if (primaryUrl) {
+    const m = primaryUrl.trim().match(WORD_ATLAS_ANY_MIRROR_RE);
+    if (m) {
+      const ref = m[1] || m[3];
+      const rel = m[2] || m[4];
+      const mirrors = WORD_ATLAS_MIRROR_BASES(ref, rel);
+      const hosts: (keyof typeof mirrors)[] = [
+        "cdn.jsdelivr.net",
+        "gcore.jsdelivr.net",
+        "fastly.jsdelivr.net",
+        "raw.githubusercontent.com",
+      ];
+      if (preferredImageMirrorHost && hosts.includes(preferredImageMirrorHost)) {
+        push(mirrors[preferredImageMirrorHost]);
+      }
+      for (const h of hosts) push(mirrors[h]);
+    } else {
+      push(primaryUrl);
+    }
+  }
+  if (fallbackUrl) {
+    const m = fallbackUrl.trim().match(WORD_ATLAS_ANY_MIRROR_RE);
+    if (m) {
+      const ref = m[1] || m[3];
+      const rel = m[2] || m[4];
+      const mirrors = WORD_ATLAS_MIRROR_BASES(ref, rel);
+      push(fallbackUrl);
+      push(mirrors["gcore.jsdelivr.net"]);
+      push(mirrors["raw.githubusercontent.com"]);
+    } else {
+      push(fallbackUrl);
+    }
+  }
+  return ordered;
+}
 const BRAND_ASSETS = ["brand/hero.webp", "brand/empty.webp", "brand/listen.webp", "brand/typing.webp"];
 const TOPICS = ["arts", "city", "daily", "economy", "education", "emotion", "environment", "government", "health", "history", "media", "nature", "science", "society", "sport", "technology", "thinking", "travel", "work"];
 const CUES = ["correct", "wrong", "flip", "page", "complete", "streak", "start", "tap", "key", "twinkle", "fly", "ignite"];
@@ -170,7 +244,28 @@ function drainImagePrefetch() {
 const PACKED_MEDIA_RE = /^([^#]+\.zip)#([^#]+)$/i;
 const packedMediaCache = new Map<string, Map<string, string>>();
 const packedMediaPending = new Map<string, Promise<Map<string, string>>>();
+const packedReadyListeners = new Map<string, Set<() => void>>();
 const warmedPackUrls = new Set<string>();
+
+/** Subscribe to be notified once a packed archive finishes extracting into memory (recovers sibling failed tiles immediately). */
+export function onPackedArchiveReady(packUrl: string, listener: () => void): () => void {
+  let set = packedReadyListeners.get(packUrl);
+  if (!set) {
+    set = new Set();
+    packedReadyListeners.set(packUrl, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+    if (set && set.size === 0) packedReadyListeners.delete(packUrl);
+  };
+}
+
+function notifyPackedArchiveReady(packUrl: string): void {
+  const set = packedReadyListeners.get(packUrl);
+  if (!set) return;
+  for (const fn of [...set]) fn();
+}
 
 /** Parse a packed media URL of the form `/base/public-media/img-packs/0.zip#entry.webp`. */
 export function parsePackedMediaUrl(url: string | null | undefined): { packUrl: string; entry: string } | null {
@@ -188,44 +283,84 @@ export function peekPackedMediaUrl(url: string | null | undefined): string | nul
   return packedMediaCache.get(parsed.packUrl)?.get(parsed.entry) ?? null;
 }
 
-const PACKED_ARCHIVE_TIMEOUT_MS = 15_000;
+const PACKED_ARCHIVE_TIMEOUT_MS = 22_000;
+const MAX_PACKED_CONCURRENT = 3;
+let activePackedDownloads = 0;
+const packedWaitQueue: (() => void)[] = [];
 
-/** Fetch, unzip (0-overhead stored ZIP), and cache a packed media archive once per session. */
-export async function loadPackedMediaArchive(packUrl: string): Promise<Map<string, string>> {
+function acquirePackedSlot(): Promise<void> {
+  if (activePackedDownloads < MAX_PACKED_CONCURRENT) {
+    activePackedDownloads += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    packedWaitQueue.push(() => {
+      activePackedDownloads += 1;
+      resolve();
+    });
+  });
+}
+
+function releasePackedSlot(): void {
+  activePackedDownloads = Math.max(0, activePackedDownloads - 1);
+  const next = packedWaitQueue.shift();
+  if (next) next();
+}
+
+/** Fetch, unzip (0-overhead stored ZIP), and cache a packed media archive once per session (bounded concurrency + 1 transient retry). */
+export async function loadPackedMediaArchive(packUrl: string, forceRetry = false): Promise<Map<string, string>> {
+  if (forceRetry) {
+    packedMediaCache.delete(packUrl);
+    packedMediaPending.delete(packUrl);
+  }
   const hit = packedMediaCache.get(packUrl);
   if (hit) return hit;
   let pending = packedMediaPending.get(packUrl);
   if (!pending) {
     pending = (async () => {
-      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), PACKED_ARCHIVE_TIMEOUT_MS) : null;
-      let response: Response;
+      await acquirePackedSlot();
       try {
-        response = await fetch(packUrl, {
-          cache: import.meta.env?.DEV ? "no-cache" : "force-cache",
-          signal: controller?.signal,
-        });
+        let lastErr: unknown;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = controller ? setTimeout(() => controller.abort(), PACKED_ARCHIVE_TIMEOUT_MS) : null;
+          try {
+            const response = await fetch(packUrl, {
+              cache: import.meta.env?.DEV || forceRetry || attempt > 0 ? "no-cache" : "force-cache",
+              signal: controller?.signal,
+            });
+            if (!response.ok) throw new Error(`媒体分包加载失败（${response.status}）：${packUrl}`);
+            const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+            const entries = new Map<string, string>();
+            for (const [name, bytes] of Object.entries(files)) {
+              if (name.endsWith("/") || bytes.byteLength === 0) continue;
+              const type = name.endsWith(".webp")
+                ? "image/webp"
+                : name.endsWith(".mp3")
+                  ? "audio/mpeg"
+                  : name.endsWith(".svg")
+                    ? "image/svg+xml"
+                    : "application/octet-stream";
+              const buffer = new ArrayBuffer(bytes.byteLength);
+              new Uint8Array(buffer).set(bytes);
+              entries.set(name, URL.createObjectURL(new Blob([buffer], { type })));
+            }
+            packedMediaCache.set(packUrl, entries);
+            notifyPackedArchiveReady(packUrl);
+            return entries;
+          } catch (err) {
+            lastErr = err;
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, 450));
+            }
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+        }
+        throw lastErr instanceof Error ? lastErr : new Error(`媒体分包加载失败：${packUrl}`);
       } finally {
-        if (timer) clearTimeout(timer);
+        releasePackedSlot();
       }
-      if (!response.ok) throw new Error(`媒体分包加载失败（${response.status}）：${packUrl}`);
-      const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
-      const entries = new Map<string, string>();
-      for (const [name, bytes] of Object.entries(files)) {
-        if (name.endsWith("/")) continue;
-        const type = name.endsWith(".webp")
-          ? "image/webp"
-          : name.endsWith(".mp3")
-            ? "audio/mpeg"
-            : name.endsWith(".svg")
-              ? "image/svg+xml"
-              : "application/octet-stream";
-        const buffer = new ArrayBuffer(bytes.byteLength);
-        new Uint8Array(buffer).set(bytes);
-        entries.set(name, URL.createObjectURL(new Blob([buffer], { type })));
-      }
-      packedMediaCache.set(packUrl, entries);
-      return entries;
     })().catch((err) => {
       packedMediaPending.delete(packUrl);
       throw err;
@@ -236,14 +371,16 @@ export async function loadPackedMediaArchive(packUrl: string): Promise<Map<strin
 }
 
 /** Resolve a packed media URL asynchronously to its extracted blob: URL (or pass through normal URLs). */
-export async function resolvePackedMediaUrl(url: string | null | undefined): Promise<string | null> {
+export async function resolvePackedMediaUrl(url: string | null | undefined, forceRetry = false): Promise<string | null> {
   if (!url) return null;
   const parsed = parsePackedMediaUrl(url);
   if (!parsed) return url;
-  const hit = packedMediaCache.get(parsed.packUrl)?.get(parsed.entry);
-  if (hit) return hit;
+  if (!forceRetry) {
+    const hit = packedMediaCache.get(parsed.packUrl)?.get(parsed.entry);
+    if (hit) return hit;
+  }
   try {
-    const entries = await loadPackedMediaArchive(parsed.packUrl);
+    const entries = await loadPackedMediaArchive(parsed.packUrl, forceRetry);
     return entries.get(parsed.entry) ?? null;
   } catch {
     return null;
