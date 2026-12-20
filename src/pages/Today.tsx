@@ -166,7 +166,7 @@ export function Today() {
                   title={`${w.word} · ${w.zh}`}
                   aria-label={`查看 ${w.word}（${w.zh}）`}
                 >
-                  <Illustration src={atlas.img(w, "thumb")} word={w.word} topic={w.topic} />
+                  <Illustration src={atlas.img(w, "thumb")} word={w.word} topic={w.topic} eager />
                 </button>
               ))}
               <span>今天会遇见它们</span>
@@ -213,15 +213,15 @@ export function Today() {
         <WordOfDay />
 
         <section className="panel drills-panel">
-          <div className="panel-head">
+          <div className="panel-head drills-head">
             <h3 className="eyebrow">
-              <Target size={13} /> 顽固词特训 &amp; 自由生词本
+              <Target size={13} /> 顽固词特训
             </h3>
-            <button type="button" className="link" onClick={() => setCustomModalOpen(true)}>
-              <BookPlus size={14} /> 导入真题生词（{(progress.customWords ?? []).length}）
+            <button type="button" className="link drills-import-link" onClick={() => setCustomModalOpen(true)}>
+              <BookPlus size={14} /> 导入真题生词 ({(progress.customWords ?? []).length})
             </button>
           </div>
-          <p className="muted drills-lede">自动聚合易错、易混与熟词僻义生成专项强化轮，结束即配 150 词考研微阅读。</p>
+          <p className="muted drills-lede">聚合易错、易混与熟词僻义，每轮结束配 150 词考研微阅读。</p>
           <div className="drill-cards">
             <button
               type="button"
@@ -230,7 +230,7 @@ export function Today() {
               disabled={drills.leechIds.length === 0}
             >
               <b>反复记错</b>
-              <strong>{drills.leechIds.length}</strong>
+              <strong>{drills.leechIds.length.toLocaleString()}</strong>
               <small>{drills.leechIds.length ? "高遗忘顽固词回炉" : "暂无顽固错词"}</small>
             </button>
             <button
@@ -240,8 +240,10 @@ export function Today() {
               disabled={drills.confusableIds.length < 2}
             >
               <b>易混词辨析</b>
-              <strong>{Math.floor(drills.confusableIds.length / 2)} 组</strong>
-              <small>{drills.activeConfusablePairs ? `已命中 ${drills.activeConfusablePairs} 组词对` : "高频形近词成对特训"}</small>
+              <strong>
+                {Math.floor(drills.confusableIds.length / 2).toLocaleString()} <span className="drill-unit">组</span>
+              </strong>
+              <small>{drills.activeConfusablePairs ? `已命中 ${drills.activeConfusablePairs} 组词对` : "形近词成对特训"}</small>
             </button>
             <button
               type="button"
@@ -250,8 +252,8 @@ export function Today() {
               disabled={drills.polysemyIds.length === 0}
             >
               <b>熟词僻义</b>
-              <strong>{drills.polysemyIds.length}</strong>
-              <small>{drills.activePolysemyCount ? `已学 ${drills.activePolysemyCount} 个考义词` : "考研高频多义专攻"}</small>
+              <strong>{drills.polysemyIds.length.toLocaleString()}</strong>
+              <small>{drills.activePolysemyCount ? `已学 ${drills.activePolysemyCount} 个考义词` : "高频多义专攻"}</small>
             </button>
           </div>
           <div className="drill-actions">
@@ -306,8 +308,8 @@ export function Today() {
           </dl>
         </section>
 
-        <LevelPath />
         <GalaxyPanel learned={learned} total={atlas.count} />
+        <LevelPath />
         <Topics />
       </div>
       <CustomWordModal open={customModalOpen} onClose={() => setCustomModalOpen(false)} />
@@ -343,6 +345,23 @@ function GalaxyPanel({ learned, total }: { learned: number; total: number }) {
   );
 }
 
+function formatWotdGloss(raw: string): string {
+  const parts = raw
+    .split(/[；;]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const p of parts) {
+    const key = p.replace(/\s+/g, "").toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(p);
+    if (unique.length >= 4) break;
+  }
+  return unique.join("；") + (parts.length > unique.length ? "…" : "");
+}
+
 function WordOfDay() {
   const atlas = useAtlas();
   const pick = useMemo(() => {
@@ -352,20 +371,23 @@ function WordOfDay() {
   }, [atlas]);
   const { entry } = useEntry(pick?.id);
   if (!pick) return null;
+  const conciseZh = formatWotdGloss(pick.zh);
   return (
     <section className="panel wotd" onClick={() => openWord(pick.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openWord(pick.id)} aria-label={`今日一词：${pick.word}`}>
-      <Illustration src={atlas.img(pick)} word={pick.word} topic={pick.topic} className="wotd-art" />
-      <div className="wotd-body">
+      <Illustration src={atlas.img(pick)} word={pick.word} topic={pick.topic} eager className="wotd-art" />
+      <div className="wotd-head">
         <h3 className="eyebrow">今日一词</h3>
         <p className="wotd-word" lang="en">
           {pick.word}
         </p>
-        {entry && (
-          <div onClick={(e) => e.stopPropagation()}>
-            <Pronounce entry={entry} refw={pick} />
-          </div>
-        )}
-        <p className="wotd-zh">{pick.zh}</p>
+      </div>
+      {entry && (
+        <div className="wotd-pron" onClick={(e) => e.stopPropagation()}>
+          <Pronounce entry={entry} refw={pick} />
+        </div>
+      )}
+      <div className="wotd-meta">
+        <p className="wotd-zh">{conciseZh}</p>
         {entry?.ex[0] && (
           <p className="wotd-ex" lang="en">
             <Highlight text={entry.ex[0].en} word={entry.w} />

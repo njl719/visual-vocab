@@ -159,7 +159,7 @@ export function AtlasPage({
             找到每个词。
           </h1>
           <p className="lede">
-            {atlas.examples.toLocaleString()} 条例句 · {atlas.illustrated.toLocaleString()} 个可用插图 · 英美音标与发音 · 按 {atlas.topics.length} 大分册整理
+            {atlas.examples.toLocaleString()} 条例句 · {atlas.illustrated.toLocaleString()} 张插图 · 英美发音 · {atlas.topics.length} 大分册
           </p>
         </div>
         <div className="atlas-head-tools">
