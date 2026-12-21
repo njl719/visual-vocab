@@ -10,6 +10,7 @@ import { isCustomWordId } from "../store/customWords";
 import { formatInterval, isMastered } from "../store/srs";
 import { toggleBookmark, useStore } from "../store/store";
 import { Illustration } from "./Illustration";
+import { useTiltHandlers } from "./motion";
 import { Speak, usePlaybackState } from "./Speak";
 import { shareWord } from "./share";
 import { openWord } from "../lib/router";
@@ -119,10 +120,11 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
   const status = card ? (isMastered(card) ? "已掌握" : "学习中") : null;
   const kaoyanIntel = getKaoyanIntel(entry.w, entry);
   const isCustom = isCustomWordId(entry.id);
+  const tilt = useTiltHandlers<HTMLDivElement>(4.2);
 
   return (
     <article className={`entry entry-${mode}`}>
-      <div className="entry-art">
+      <div className="entry-art is-tilt" {...tilt}>
         <Illustration
           src={atlas.img(entry)}
           fallbackSrc={buildImageFallbackUrl(atlas.img(entry))}
@@ -134,6 +136,7 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
           meaning={entry.senses[0]?.zh}
           zoomable
         />
+        <span className="entry-art-glare" aria-hidden="true" />
       </div>
       <div className="entry-body">
         <header className="entry-head">

@@ -12,6 +12,7 @@ import { isMastered } from "../store/srs";
 import { useStore } from "../store/store";
 import { CustomWordModal } from "../ui/CustomWordModal";
 import { Illustration } from "../ui/Illustration";
+import { useDelegatedSpotlight } from "../ui/motion";
 import { searchAtlas } from "../ui/Palette";
 import { Speak } from "../ui/Speak";
 
@@ -430,6 +431,7 @@ function VirtualGrid({
   const accent = useStore((s) => s.settings.accent);
   const altAccent = accent === "uk" ? "us" : "uk";
   const box = useRef<HTMLDivElement>(null);
+  const gridSpot = useDelegatedSpotlight(".tile");
   const width = useWidth(box);
   const gap = width < 560 ? 10 : 16;
   const cols = Math.max(
@@ -511,7 +513,7 @@ function VirtualGrid({
         );
       }
   return (
-    <div ref={box} className="vgrid" style={{ height: rows * rowH }}>
+    <div ref={box} className="vgrid" style={{ height: rows * rowH }} {...gridSpot}>
       {visible}
     </div>
   );
