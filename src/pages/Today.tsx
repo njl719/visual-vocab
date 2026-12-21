@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, BookPlus, Flame, Keyboard, Scale, ShieldAlert, Sliders, Sparkles, Target } from "lucide-react";
+import { ArrowRight, BookOpen, BookPlus, Flame, Keyboard, Layers, Scale, ShieldAlert, Sliders, Sparkles, Target } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import { go, openWord } from "../lib/router";
@@ -208,6 +208,11 @@ export function Today() {
             {!active && plan.due.length > 0 && plan.fresh.length > 0 && (
               <button className="btn btn-glass" onClick={() => start({ reviewOnly: true })}>
                 只复习
+              </button>
+            )}
+            {!active && total > 0 && (
+              <button type="button" className="btn btn-glass" onClick={() => go({ page: "atlas", view: "deck" })}>
+                <Layers size={16} /> 3D 翻卡
               </button>
             )}
             {!active && total === 0 && (

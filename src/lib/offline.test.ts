@@ -69,7 +69,7 @@ test("public/sw.js includes raw.githubusercontent.com fallback for jsDelivr 50 M
   assert.match(swText, /function\s+fetchWordAtlasWithRawFallback\s*\(/);
   assert.match(swText, /res\.status\s*===\s*403/);
   assert.match(swText, /raw\.githubusercontent\.com\/designfuchen\/word-atlas\//);
-  assert.equal(SW_CACHE_VERSION, "vv-16");
+  assert.equal(SW_CACHE_VERSION, "vv-17");
 });
 
 test("formatStorageBytes formats KB, MB, and GB cleanly", () => {
