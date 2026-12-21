@@ -7063,3 +7063,465 @@ body::before {
     display: none !important;
   }
 }
+
+/* ==========================================================================
+   vv-16 Unmistakable Editorial Showcase Overhaul
+   Floating glass pill navbar · Crisp architectural dot matrix · Interactive
+   fanned 3D Polaroid Hero deck · Infinite Kaoyan polysemy marquee ·
+   Chromatic Bento dock with live mini meters · Floating Learn action dock
+   ========================================================================== */
+
+/* 1) Crisp architectural dot matrix backdrop (Aceternity / React Bits) */
+.app::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(26, 32, 53, 0.11) 1.05px, transparent 1.05px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse 88% 72% at 50% 24%, #000 35%, transparent 92%);
+  -webkit-mask-image: radial-gradient(ellipse 88% 72% at 50% 24%, #000 35%, transparent 92%);
+}
+:root[data-theme="dark"] .app::after {
+  background-image: radial-gradient(rgba(255, 232, 188, 0.13) 1.05px, transparent 1.05px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .app::after {
+    background-image: radial-gradient(rgba(255, 232, 188, 0.13) 1.05px, transparent 1.05px);
+  }
+}
+
+/* 2) Floating frosted-glass capsule header on desktop (Cult UI / Aceternity) */
+@media (min-width: 760px) {
+  .topbar {
+    top: 12px;
+    width: min(calc(100% - 36px), 1164px);
+    height: 58px;
+    margin: 12px auto 0;
+    padding: 0 18px 0 20px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: color-mix(in oklab, var(--card) 78%, transparent);
+    backdrop-filter: saturate(1.65) blur(22px);
+    -webkit-backdrop-filter: saturate(1.65) blur(22px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      0 18px 42px -24px rgba(18, 24, 42, 0.28),
+      0 2px 8px -2px rgba(18, 24, 42, 0.08);
+  }
+  :root[data-theme="dark"] .topbar {
+    background: color-mix(in oklab, var(--card) 72%, transparent);
+    border-color: rgba(255, 232, 188, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 20px 46px -24px rgba(0, 0, 0, 0.75);
+  }
+  .topnav.has-sliding a.is-on {
+    color: var(--paper);
+    background: transparent;
+  }
+  .nav-pill {
+    background: var(--ink);
+    box-shadow: 0 6px 16px -8px rgba(26, 32, 53, 0.55);
+  }
+  :root[data-theme="dark"] .nav-pill {
+    background: linear-gradient(135deg, #f5ecd9, #e7c98f);
+    box-shadow: 0 6px 18px -8px rgba(235, 190, 108, 0.5);
+  }
+  :root[data-theme="dark"] .topnav.has-sliding a.is-on {
+    color: #14192b;
+  }
+  .scroll-progress {
+    left: 28px;
+    right: 28px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 999px;
+  }
+  .page.today {
+    padding-top: 22px;
+  }
+  .page.today .greet {
+    margin-bottom: 14px;
+  }
+}
+
+/* 3) Asymmetric Hero + interactive fanned 3D Polaroid Card Deck */
+.journey-layout {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 24px;
+}
+.hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  margin-bottom: 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #ffe8bc;
+  background: rgba(255, 240, 204, 0.14);
+  border: 1px solid rgba(255, 224, 166, 0.32);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.hero-pill svg {
+  color: #ffd79a;
+}
+
+.btn-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-115%) skewX(-18deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: cta-shimmer 4.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes cta-shimmer {
+  0%, 42% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  72%, 100% {
+    transform: translateX(135%) skewX(-18deg);
+  }
+}
+
+.hero-deck {
+  display: none;
+}
+@media (min-width: 960px) {
+  .journey .teaser {
+    display: none;
+  }
+  .journey {
+    min-height: 296px;
+  }
+  .journey-body {
+    max-width: 500px;
+    padding: 26px 0 26px 38px;
+  }
+  .hero-deck {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 390px;
+    height: 214px;
+    margin-right: 28px;
+    flex: none;
+  }
+  .hero-polaroid {
+    position: absolute;
+    width: 126px;
+    padding: 7px 7px 26px;
+    border-radius: 16px;
+    background: rgba(255, 252, 244, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 22px 44px -18px rgba(10, 14, 28, 0.65);
+    color: #1a2035;
+    cursor: pointer;
+    transition: transform 0.45s var(--spring), box-shadow 0.35s var(--ease), z-index 0s;
+    transform-origin: center bottom;
+  }
+  .hero-polaroid .illo {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 10px;
+  }
+  .hero-polaroid .illo::after {
+    display: none;
+  }
+  .hero-polaroid > span {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 6px;
+    font: 700 12px/1 var(--word-font);
+    letter-spacing: -0.01em;
+    color: #1f2740;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hero-polaroid.card-0 {
+    transform: translateX(-86px) translateY(10px) rotate(-10deg) scale(0.95);
+    z-index: 1;
+  }
+  .hero-polaroid.card-1 {
+    transform: translateX(0px) translateY(-6px) rotate(1deg) scale(1.04);
+    z-index: 3;
+  }
+  .hero-polaroid.card-2 {
+    transform: translateX(88px) translateY(12px) rotate(11deg) scale(0.95);
+    z-index: 2;
+  }
+  .hero-deck:hover .hero-polaroid.card-0 {
+    transform: translateX(-114px) translateY(4px) rotate(-13deg) scale(0.98);
+  }
+  .hero-deck:hover .hero-polaroid.card-1 {
+    transform: translateX(0px) translateY(-14px) rotate(0deg) scale(1.06);
+  }
+  .hero-deck:hover .hero-polaroid.card-2 {
+    transform: translateX(116px) translateY(6px) rotate(13deg) scale(0.98);
+  }
+  .hero-polaroid:hover,
+  .hero-polaroid:focus-visible {
+    z-index: 5 !important;
+    transform: translateY(-22px) scale(1.12) rotate(0deg) !important;
+    box-shadow: 0 30px 58px -18px rgba(10, 14, 28, 0.78);
+  }
+}
+
+/* 4) Infinite scrolling Kaoyan polysemy marquee ribbon (React Bits / Aceternity) */
+.poly-marquee {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 6px 10px 6px 8px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--card) 82%, transparent);
+  border: 1px solid var(--line-strong);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.poly-marquee-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ochre-ink);
+  background: var(--ochre-soft);
+  white-space: nowrap;
+}
+.poly-marquee-viewport {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+.poly-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll 38s linear infinite;
+}
+.poly-marquee:hover .poly-marquee-track {
+  animation-play-state: paused;
+}
+.poly-marquee-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+}
+@keyframes marquee-scroll {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+.poly-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.2s var(--spring), border-color 0.2s, background-color 0.2s, color 0.2s;
+}
+.poly-chip b {
+  font-family: var(--word-font);
+  font-weight: 700;
+  color: var(--ink);
+}
+.poly-chip i {
+  font-style: normal;
+  color: var(--ochre);
+  font-weight: 700;
+}
+.poly-chip:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in oklab, var(--ochre) 60%, transparent);
+  background: var(--ochre-soft);
+  color: var(--ochre-ink);
+}
+
+/* 5) Chromatic tinted Bento Dock cards with live mini meters (Cult UI / Aceternity) */
+.kaoyan-dock .dock-card {
+  padding: 15px 15px 13px;
+  border-radius: 20px;
+}
+.dock-card.is-ochre {
+  background:
+    radial-gradient(180px circle at 96% 4%, color-mix(in oklab, var(--ochre) 20%, transparent), transparent 65%),
+    var(--card);
+  border-color: color-mix(in oklab, var(--ochre) 24%, var(--line));
+}
+.dock-card.is-terra {
+  background:
+    radial-gradient(180px circle at 96% 4%, color-mix(in oklab, var(--terra) 19%, transparent), transparent 65%),
+    var(--card);
+  border-color: color-mix(in oklab, var(--terra) 24%, var(--line));
+}
+.dock-card.is-sage {
+  background:
+    radial-gradient(180px circle at 96% 4%, color-mix(in oklab, var(--sage) 20%, transparent), transparent 65%),
+    var(--card);
+  border-color: color-mix(in oklab, var(--sage) 24%, var(--line));
+}
+.dock-card.is-sky {
+  background:
+    radial-gradient(180px circle at 96% 4%, color-mix(in oklab, var(--sky) 21%, transparent), transparent 65%),
+    var(--card);
+  border-color: color-mix(in oklab, var(--sky) 24%, var(--line));
+}
+.dock-meter {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ochre) 18%, transparent);
+  overflow: hidden;
+}
+.dock-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--ochre), var(--terra));
+}
+.dock-meter.is-sky-meter {
+  background: color-mix(in oklab, var(--sky) 20%, transparent);
+}
+.dock-meter.is-sky-meter > i {
+  background: linear-gradient(90deg, var(--sky), var(--ochre));
+}
+.dock-pairs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.dock-pairs i {
+  width: 12px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--terra) 38%, transparent);
+}
+.dock-pairs i:nth-child(odd) {
+  background: var(--terra);
+}
+.dock-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--sage-ink);
+  background: var(--sage-soft);
+}
+
+/* 6) WordOfDay ambient halo + glass level pill */
+.wotd-art-wrap {
+  position: relative;
+  grid-area: art;
+}
+.wotd-art-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 20px;
+  background: radial-gradient(circle, color-mix(in oklab, var(--ochre) 34%, transparent), transparent 68%);
+  filter: blur(12px);
+  z-index: 0;
+  opacity: 0.72;
+  transition: opacity 0.3s var(--ease), transform 0.3s var(--ease);
+}
+.wotd:hover .wotd-art-wrap::before {
+  opacity: 1;
+  transform: scale(1.06);
+}
+.wotd-art-wrap .wotd-art {
+  position: relative;
+  z-index: 1;
+}
+.wotd-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 700 10px/1.2 var(--mono);
+  color: #fffdf8;
+  background: rgba(20, 26, 46, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* 7) Floating frosted-glass action capsule dock on desktop Learn */
+@media (min-width: 760px) {
+  .learn-actions {
+    max-width: 920px;
+    width: calc(100% - 32px);
+    margin: 22px auto 0;
+    bottom: 14px;
+    padding: 12px 20px;
+    border-radius: 24px;
+    border: 1px solid var(--line-strong);
+    background: color-mix(in oklab, var(--card) 94%, transparent);
+    backdrop-filter: saturate(1.5) blur(22px);
+    -webkit-backdrop-filter: saturate(1.5) blur(22px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      0 20px 44px -22px rgba(18, 24, 42, 0.34);
+  }
+  .learn-actions .hint-keys {
+    white-space: nowrap;
+    flex: none;
+  }
+  :root[data-theme="dark"] .learn-actions {
+    background: color-mix(in oklab, var(--card) 92%, transparent);
+    border-color: rgba(255, 232, 188, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 22px 48px -22px rgba(0, 0, 0, 0.78);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poly-marquee-track,
+  .btn-shimmer::after {
+    animation: none !important;
+  }
+}
