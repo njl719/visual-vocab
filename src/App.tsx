@@ -24,6 +24,7 @@ import { store, useStore } from "./store/store";
 import { signIn, startCloudSync, useCloud } from "./store/cloud";
 import { EntryView } from "./ui/EntryView";
 import { AmbienceController, AmbiencePicker } from "./ui/Ambience";
+import { ConstellationBackdrop } from "./ui/ConstellationBackdrop";
 import { Logo } from "./ui/Logo";
 import { ScrollProgressBar, SlidingPill } from "./ui/motion";
 import { Palette } from "./ui/Palette";
@@ -255,6 +256,7 @@ function Shell({
 
   return (
     <div className={`app ${focus ? "is-focus" : ""}`}>
+      <ConstellationBackdrop dark={dark} />
       {!focus && (
         <header className="topbar">
           <a className="topbar-logo" href="#/" aria-label="词光 Visual Vocab 首页">

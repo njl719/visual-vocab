@@ -9,6 +9,7 @@ import {
   prefersReducedMotion,
   shouldSkipPointerFx,
 } from "./motion";
+import { computeLinkAlpha, stepStarNode } from "./ConstellationBackdrop";
 
 const rect = { left: 100, top: 200, width: 200, height: 100 };
 
@@ -69,4 +70,16 @@ test("Node SSR environment safely checks reduced motion and defines field-guide 
   assert.equal(prefersReducedMotion(), false);
   assert.equal(shouldSkipPointerFx(), true);
   assert.ok(PIGMENT_COLORS.length >= 4);
+});
+
+test("constellation helpers decay monotonically and wrap star nodes across viewport edges", () => {
+  assert.equal(computeLinkAlpha(0, 150, 0.3), 0.3);
+  assert.equal(computeLinkAlpha(150, 150, 0.3), 0);
+  assert.equal(computeLinkAlpha(200, 150, 0.3), 0);
+  assert.ok(computeLinkAlpha(50, 150, 0.3) > computeLinkAlpha(100, 150, 0.3));
+
+  const star = { x: -13, y: 815, vx: -0.5, vy: 0.5, r: 1.5, alpha: 0.6, phase: 0, hue: "gold" as const };
+  stepStarNode(star, 1280, 800);
+  assert.equal(star.x, 1292);
+  assert.equal(star.y, -12);
 });

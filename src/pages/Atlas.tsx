@@ -1,4 +1,4 @@
-import { BookPlus, Grid3x3, List, RotateCcw, Search, Sparkles, X } from "lucide-react";
+import { BookPlus, Grid3x3, Layers, List, RotateCcw, Search, Sparkles, X } from "lucide-react";
 import { LazyGalaxy as Galaxy } from "../galaxy/LazyGalaxy";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAtlas } from "../atlas/context";
@@ -11,6 +11,7 @@ import { isCustomWordId } from "../store/customWords";
 import { isMastered } from "../store/srs";
 import { useStore } from "../store/store";
 import { CustomWordModal } from "../ui/CustomWordModal";
+import { FlipGallery } from "../ui/FlipGallery";
 import { Illustration } from "../ui/Illustration";
 import { useDelegatedSpotlight } from "../ui/motion";
 import { searchAtlas } from "../ui/Palette";
@@ -34,11 +35,11 @@ const MEDIA_FILTERS: [MediaFilter, string][] = [
   ["unillustrated", "待配图"],
 ];
 
-type View = "grid" | "list" | "galaxy";
+type View = "grid" | "list" | "deck" | "galaxy";
 function readView(): View {
   try {
     const v = localStorage.getItem("word-atlas:view");
-    return v === "list" || v === "galaxy" ? v : "grid";
+    return v === "list" || v === "deck" || v === "galaxy" ? v : "grid";
   } catch {
     return "grid";
   }
@@ -60,13 +61,13 @@ export function AtlasPage({
   );
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [view, setViewState] = useState<View>(() =>
-    route.view === "galaxy" || route.view === "list" || route.view === "grid"
+    route.view === "galaxy" || route.view === "list" || route.view === "deck" || route.view === "grid"
       ? route.view
       : readView(),
   );
   // Follow the URL when a link switches views, query, or status while this page is already open.
   useEffect(() => {
-    if (route.view === "grid" || route.view === "list" || route.view === "galaxy") setViewState(route.view);
+    if (route.view === "grid" || route.view === "list" || route.view === "deck" || route.view === "galaxy") setViewState(route.view);
   }, [route.view]);
   useEffect(() => {
     setQ(route.q ?? "");
@@ -338,6 +339,15 @@ export function AtlasPage({
               <List size={17} />
             </button>
             <button
+              className={view === "deck" ? "is-on" : ""}
+              onClick={() => setView("deck")}
+              aria-label="3D 翻卡画廊"
+              title="3D 翻卡画廊"
+              aria-pressed={view === "deck"}
+            >
+              <Layers size={17} />
+            </button>
+            <button
               className={view === "galaxy" ? "is-on" : ""}
               onClick={() => setView("galaxy")}
               aria-label="星图视图"
@@ -363,6 +373,8 @@ export function AtlasPage({
         </div>
       ) : view === "grid" ? (
         <VirtualGrid items={list} cards={cards} />
+      ) : view === "deck" ? (
+        <FlipGallery items={list} cards={cards} />
       ) : (
         <VirtualList items={list} cards={cards} />
       )}
