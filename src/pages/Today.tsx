@@ -14,6 +14,7 @@ import { LazyGalaxy as Galaxy } from "../galaxy/LazyGalaxy";
 import { CustomWordModal } from "../ui/CustomWordModal";
 import { Highlight, Pronounce } from "../ui/EntryView";
 import { Illustration } from "../ui/Illustration";
+import { NumberTicker, useMagneticHandlers, useSpotlightHandlers } from "../ui/motion";
 import { Ring } from "../ui/Ring";
 import { toast } from "../ui/Toast";
 
@@ -100,24 +101,26 @@ export function Today() {
   const learned = Object.keys(progress.cards).length;
   const mastered = masteredCount(progress);
   const teaser = (active ? active.newIds : plan.fresh).slice(0, 5).map((id) => atlas.byId.get(id)!).filter(Boolean);
+  const spot = useSpotlightHandlers<HTMLElement>();
+  const mag = useMagneticHandlers<HTMLButtonElement>(4.5);
 
   return (
     <div className="page today">
-      <header className="greet">
+      <header className="greet text-reveal">
         <p className="eyebrow">
           {now.getMonth() + 1}月{now.getDate()}日 · 星期{"日一二三四五六"[now.getDay()]}
         </p>
         <h1 className="display">{greeting(now.getHours())}，探索者。</h1>
       </header>
 
-      <section className={`journey ${total === 0 && !active ? "is-clear" : ""}`}>
+      <section className={`journey has-beam ${total === 0 && !active ? "is-clear" : ""}`}>
         <img className="journey-art" src={mediaUrl("brand/hero.webp") ?? undefined} alt="" fetchPriority="high" />
         <div className="journey-body">
           {active ? (
             <>
               <p className="eyebrow eyebrow-light">旅程进行中</p>
               <h2>
-                还剩 <b>{active.steps.length - active.index}</b> 步
+                还剩 <b className="shiny-num"><NumberTicker value={active.steps.length - active.index} /></b> 步
               </h2>
               <p className="journey-lede">进度已保存，随时接着走。</p>
             </>
@@ -127,13 +130,13 @@ export function Today() {
               <h2>
                 {plan.due.length > 0 && (
                   <>
-                    复习 <b>{plan.due.length}</b>
+                    复习 <b className="shiny-num"><NumberTicker value={plan.due.length} /></b>
                   </>
                 )}
                 {plan.due.length > 0 && plan.fresh.length > 0 && <i> · </i>}
                 {plan.fresh.length > 0 && (
                   <>
-                    新词 <b>{plan.fresh.length}</b>
+                    新词 <b className="shiny-num"><NumberTicker value={plan.fresh.length} /></b>
                   </>
                 )}
               </h2>
@@ -174,11 +177,11 @@ export function Today() {
           )}
           <div className="journey-actions">
             {active || total > 0 ? (
-              <button className="btn btn-primary btn-xl" onClick={() => start()}>
+              <button className="btn btn-primary btn-xl btn-magnetic" {...mag} onClick={() => start()}>
                 {active ? "继续旅程" : "开始今天的旅程"} <ArrowRight size={20} />
               </button>
             ) : (
-              <button className="btn btn-primary btn-xl" onClick={() => start({ extra: 5 })}>
+              <button className="btn btn-primary btn-xl btn-magnetic" {...mag} onClick={() => start({ extra: 5 })}>
                 再认识 5 个新词 <Sparkles size={18} />
               </button>
             )}
@@ -209,10 +212,11 @@ export function Today() {
         </div>
       </section>
 
-      <nav className="kaoyan-dock" aria-label="考研核心专项入口">
+      <nav className="kaoyan-dock stagger-in" aria-label="考研核心专项入口">
         <button
           type="button"
-          className="dock-card is-ochre"
+          className="dock-card is-ochre spot"
+          {...spot}
           onClick={() => go({ page: "atlas", status: "polysemy" })}
         >
           <span className="dock-ico" aria-hidden="true">
@@ -220,7 +224,7 @@ export function Today() {
           </span>
           <span className="dock-copy">
             <b>熟词僻义</b>
-            <strong>{drills.polysemyIds.length.toLocaleString()}</strong>
+            <strong><NumberTicker value={drills.polysemyIds.length} /></strong>
             <small>真题考义图鉴</small>
           </span>
           <ArrowRight className="dock-arrow" size={15} aria-hidden="true" />
@@ -228,7 +232,8 @@ export function Today() {
 
         <button
           type="button"
-          className="dock-card is-terra"
+          className="dock-card is-terra spot"
+          {...spot}
           onClick={() => startDrill("confusable")}
         >
           <span className="dock-ico" aria-hidden="true">
@@ -237,7 +242,7 @@ export function Today() {
           <span className="dock-copy">
             <b>易混词辨析</b>
             <strong>
-              {Math.floor(drills.confusableIds.length / 2).toLocaleString()}
+              <NumberTicker value={Math.floor(drills.confusableIds.length / 2)} />
               <em>组</em>
             </strong>
             <small>形近词成对特训</small>
@@ -247,7 +252,8 @@ export function Today() {
 
         <button
           type="button"
-          className="dock-card is-sage"
+          className="dock-card is-sage spot"
+          {...spot}
           onClick={() => setCustomModalOpen(true)}
         >
           <span className="dock-ico" aria-hidden="true">
@@ -257,7 +263,7 @@ export function Today() {
             <b>自由生词本</b>
             <strong>
               {(progress.customWords ?? []).length > 0
-                ? (progress.customWords ?? []).length.toLocaleString()
+                ? <NumberTicker value={(progress.customWords ?? []).length} />
                 : "导入"}
               {(progress.customWords ?? []).length > 0 && <em>词</em>}
             </strong>
@@ -268,7 +274,8 @@ export function Today() {
 
         <button
           type="button"
-          className="dock-card is-sky"
+          className="dock-card is-sky spot"
+          {...spot}
           onClick={() => go({ page: "me" })}
         >
           <span className="dock-ico" aria-hidden="true">
@@ -278,8 +285,8 @@ export function Today() {
             <b>FSRS 参数校准</b>
             <strong>
               {settings.fsrsWeights
-                ? "已校准"
-                : (progress.reviewLogs ?? []).length.toLocaleString()}
+                ? <span className="shiny-badge">已校准</span>
+                : <NumberTicker value={(progress.reviewLogs ?? []).length} />}
               {!settings.fsrsWeights && <em>条</em>}
             </strong>
             <small>遗忘曲线与同步</small>
@@ -288,10 +295,10 @@ export function Today() {
         </button>
       </nav>
 
-      <div className="today-grid">
+      <div className="today-grid stagger-in">
         <WordOfDay />
 
-        <section className="panel drills-panel">
+        <section className="panel drills-panel spot" {...spot}>
           <div className="panel-head drills-head">
             <h3 className="eyebrow">
               <Target size={13} /> 顽固词特训
@@ -350,7 +357,7 @@ export function Today() {
           </div>
         </section>
 
-        <section className="panel streak-panel">
+        <section className="panel streak-panel spot" {...spot}>
           <div className="panel-head">
             <h3 className="eyebrow">这一周</h3>
             <span className={`streak ${streak ? "is-on" : ""}`}>
@@ -449,10 +456,11 @@ function WordOfDay() {
     return list[hashSeed(dayKey()) % list.length];
   }, [atlas]);
   const { entry } = useEntry(pick?.id);
+  const spot = useSpotlightHandlers<HTMLElement>();
   if (!pick) return null;
   const conciseZh = formatWotdGloss(pick.zh);
   return (
-    <section className="panel wotd" onClick={() => openWord(pick.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openWord(pick.id)} aria-label={`今日一词：${pick.word}`}>
+    <section className="panel wotd spot" {...spot} onClick={() => openWord(pick.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openWord(pick.id)} aria-label={`今日一词：${pick.word}`}>
       <Illustration src={atlas.img(pick)} word={pick.word} topic={pick.topic} eager className="wotd-art" />
       <div className="wotd-head">
         <h3 className="eyebrow">今日一词</h3>

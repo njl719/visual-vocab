@@ -1,5 +1,5 @@
 import { BookOpen, ChevronLeft, ChevronRight, Compass, Github, Keyboard, Moon, Search, Sun, User, X } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { auth } from "@appdeploy/client";
 import { AtlasContext, useAtlas, useEntry } from "./atlas/context";
 import {
@@ -25,6 +25,7 @@ import { signIn, startCloudSync, useCloud } from "./store/cloud";
 import { EntryView } from "./ui/EntryView";
 import { AmbienceController, AmbiencePicker } from "./ui/Ambience";
 import { Logo } from "./ui/Logo";
+import { ScrollProgressBar, SlidingPill } from "./ui/motion";
 import { Palette } from "./ui/Palette";
 import { Sheet } from "./ui/Sheet";
 import { shouldShowSplash, Splash } from "./ui/Splash";
@@ -221,6 +222,9 @@ function Shell({
   const cloud = useCloud();
   const [palette, setPalette] = useState(false);
   const [splash, setSplash] = useState(shouldShowSplash);
+  const topnavRef = useRef<HTMLElement>(null);
+  const tabbarRef = useRef<HTMLElement>(null);
+  const accentRef = useRef<HTMLButtonElement>(null);
   const focus = route.page === "learn" || (route.page === "qa" && import.meta.env.DEV);
 
   useEffect(() => {
@@ -256,7 +260,8 @@ function Shell({
           <a className="topbar-logo" href="#/" aria-label="词光 Visual Vocab 首页">
             <Logo />
           </a>
-          <nav className="topnav" aria-label="主导航">
+          <nav ref={topnavRef} className="topnav has-sliding" aria-label="主导航">
+            <SlidingPill containerRef={topnavRef} activeKey={route.page} itemSelector="a.is-on" className="nav-pill" />
             {NAV.map(({ page, label }) => (
               <a key={page} href={page === "today" ? "#/" : `#/${page}`} className={route.page === page ? "is-on" : ""} aria-current={route.page === page ? "page" : undefined}>
                 {label}
@@ -270,17 +275,19 @@ function Shell({
               <kbd>⌘K</kbd>
             </button>
             <button
-              className="accent-toggle"
+              ref={accentRef}
+              className="accent-toggle has-sliding"
               type="button"
               onClick={toggleAccent}
               aria-label={`当前${accent === "uk" ? "英式" : "美式"}发音，点击切换`}
               title={`当前${accent === "uk" ? "英式" : "美式"}发音，点击切换`}
             >
+              <SlidingPill containerRef={accentRef} activeKey={accent} itemSelector="span.is-on" className="accent-pill" />
               <span className={accent === "uk" ? "is-on" : ""}>英</span>
               <span className={accent === "us" ? "is-on" : ""}>美</span>
             </button>
             <AmbiencePicker />
-            <button className="icon-btn" onClick={() => store.settings({ theme: dark ? "light" : "dark" })} aria-label={dark ? "切换到浅色" : "切换到深色"}>
+            <button className="icon-btn theme-btn" onClick={() => store.settings({ theme: dark ? "light" : "dark" })} aria-label={dark ? "切换到浅色" : "切换到深色"}>
               {dark ? <Sun size={19} /> : <Moon size={19} />}
             </button>
             <a className="icon-btn hide-sm" href="#/about" aria-label="关于与开源" title="关于与开源">
@@ -305,6 +312,7 @@ function Shell({
                 </button>
               ))}
           </div>
+          <ScrollProgressBar />
         </header>
       )}
 
@@ -334,7 +342,8 @@ function Shell({
       )}
 
       {!focus && (
-        <nav className="tabbar" aria-label="主导航">
+        <nav ref={tabbarRef} className="tabbar has-sliding" aria-label="主导航">
+          <SlidingPill containerRef={tabbarRef} activeKey={route.page} itemSelector="a.is-on" className="tab-pill" />
           {NAV.map(({ page, label, icon: Icon }) => (
             <a key={page} href={page === "today" ? "#/" : `#/${page}`} className={route.page === page ? "is-on" : ""} aria-current={route.page === page ? "page" : undefined}>
               <Icon size={22} strokeWidth={route.page === page ? 2.1 : 1.7} />

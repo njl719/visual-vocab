@@ -6550,3 +6550,516 @@ a:hover .mark-needle,
     gap: 4px;
   }
 }
+
+/* ==========================================================================
+   vv-15 Editorial Motion & Tactile Depth System
+   Distilled from React Bits, Aceternity UI, Motion Primitives, Cult UI &
+   Animate UI — zero extra runtime dependencies, GPU-composited only, tuned
+   strictly to Visual Vocab's warm cotton-rag paper & field-guide pigments.
+   ========================================================================== */
+
+@property --beam-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+/* Subtle archival cotton-rag paper grain (React Bits noise overlay) */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  pointer-events: none;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  mix-blend-mode: multiply;
+}
+:root[data-theme="dark"] body::before {
+  opacity: 0.045;
+  mix-blend-mode: screen;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body::before {
+    opacity: 0.045;
+    mix-blend-mode: screen;
+  }
+}
+
+/* Gentle ambient editorial aurora wash behind main content (Aceternity aura) */
+.app {
+  position: relative;
+  isolation: isolate;
+}
+.app::before {
+  content: "";
+  position: fixed;
+  inset: -12% -8% auto;
+  height: 62vh;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(48% 58% at 16% 18%, color-mix(in oklab, var(--ochre) 13%, transparent), transparent 72%),
+    radial-gradient(42% 52% at 84% 12%, color-mix(in oklab, var(--sky) 11%, transparent), transparent 74%),
+    radial-gradient(36% 42% at 54% 8%, color-mix(in oklab, var(--terra) 7%, transparent), transparent 76%);
+  filter: blur(28px);
+  animation: aura-drift 22s ease-in-out infinite alternate;
+  transform: translateZ(0);
+}
+@keyframes aura-drift {
+  0% {
+    transform: translate3d(-1.5%, 0, 0) scale(1);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(1.5%, 2.5%, 0) scale(1.06);
+    opacity: 1;
+  }
+}
+
+/* Top scroll reading progress hairline (Motion Primitives) */
+.scroll-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  background: linear-gradient(90deg, var(--ochre), var(--terra) 60%, var(--sky));
+  transition: opacity 0.25s var(--ease);
+  pointer-events: none;
+}
+
+/* Shared-element spring sliding pills (Motion Primitives layoutId + Animate UI) */
+.topnav.has-sliding {
+  position: relative;
+}
+.topnav.has-sliding a {
+  position: relative;
+  z-index: 1;
+}
+.topnav.has-sliding a.is-on {
+  background: transparent;
+}
+.nav-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: var(--paper-2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 1px 2px rgba(26, 32, 53, 0.06);
+  pointer-events: none;
+  transition: transform 0.4s var(--spring), width 0.36s var(--spring), opacity 0.2s var(--ease);
+}
+:root[data-theme="dark"] .nav-pill {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.32);
+}
+
+.accent-toggle.has-sliding {
+  position: relative;
+}
+.accent-toggle.has-sliding > span:not(.accent-pill) {
+  position: relative;
+  z-index: 1;
+}
+.accent-toggle.has-sliding > span.is-on {
+  background: transparent;
+  box-shadow: none;
+}
+.accent-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  min-width: 0;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  transition: transform 0.36s var(--spring), width 0.32s var(--spring), opacity 0.2s var(--ease);
+}
+
+.tabbar.has-sliding a {
+  position: relative;
+  z-index: 1;
+}
+.tab-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--terra) 10%, transparent);
+  pointer-events: none;
+  transition: transform 0.38s var(--spring), width 0.32s var(--spring), opacity 0.2s var(--ease);
+}
+
+/* Delicate Hero conic border beam (Aceternity Border Beam) */
+.journey.has-beam::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  z-index: 2;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 0deg,
+    transparent 285deg,
+    rgba(255, 224, 166, 0.72) 326deg,
+    rgba(255, 250, 236, 0.92) 342deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.78;
+  animation: hero-beam-spin 9s linear infinite;
+}
+@keyframes hero-beam-spin {
+  to {
+    --beam-angle: 360deg;
+  }
+}
+
+/* Metallic warm-gold glint on hero numerals & calibrated badges (React Bits Shiny Text) */
+.shiny-num {
+  background: linear-gradient(110deg, #ffd79a 10%, #fff4dc 38%, #ffd79a 58%, #e8ac4e 92%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shiny-sweep 6.5s ease-in-out infinite;
+}
+.shiny-badge {
+  background: linear-gradient(110deg, var(--sky-ink) 12%, var(--ochre) 48%, var(--sky-ink) 84%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shiny-sweep 5.5s ease-in-out infinite;
+}
+@keyframes shiny-sweep {
+  0%, 35% {
+    background-position: 180% 50%;
+  }
+  70%, 100% {
+    background-position: -40% 50%;
+  }
+}
+
+.num-ticker {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Magnetic CTA pull (Motion Primitives) */
+.btn-magnetic {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0);
+  transition: transform 0.28s var(--spring), background-color 0.2s, box-shadow 0.25s var(--ease);
+}
+.btn-magnetic:active {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0) scale(0.97);
+}
+
+/* Blur-fade editorial text reveal (Motion Primitives TextEffect) */
+.text-reveal .eyebrow,
+.text-reveal .display,
+.entry-body .headword {
+  animation: blur-reveal 0.58s var(--ease) both;
+}
+.text-reveal .display {
+  animation-delay: 55ms;
+}
+@keyframes blur-reveal {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translate3d(0, 7px, 0);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Choreographed stagger cascade for dock cards, stat strips & bento panels */
+.stagger-in > * {
+  animation: stagger-rise 0.52s var(--ease) both;
+}
+.stagger-in > *:nth-child(2) { animation-delay: 55ms; }
+.stagger-in > *:nth-child(3) { animation-delay: 110ms; }
+.stagger-in > *:nth-child(4) { animation-delay: 165ms; }
+.stagger-in > *:nth-child(5) { animation-delay: 220ms; }
+.stagger-in > *:nth-child(n + 6) { animation-delay: 260ms; }
+@keyframes stagger-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 11px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Cult UI inner top-light bevel + dual hairline depth */
+.panel,
+.dock-card,
+.drill-card,
+.stat-strip {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 1px 2px rgba(26, 32, 53, 0.05),
+    0 16px 36px -26px rgba(26, 32, 53, 0.24);
+}
+:root[data-theme="dark"] .panel,
+:root[data-theme="dark"] .dock-card,
+:root[data-theme="dark"] .drill-card,
+:root[data-theme="dark"] .stat-strip {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.065),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 18px 40px -26px rgba(0, 0, 0, 0.6);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .panel,
+  :root:not([data-theme="light"]) .dock-card,
+  :root:not([data-theme="light"]) .drill-card,
+  :root:not([data-theme="light"]) .stat-strip {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.065),
+      0 1px 2px rgba(0, 0, 0, 0.35),
+      0 18px 40px -26px rgba(0, 0, 0, 0.6);
+  }
+}
+
+/* Cursor-reactive Spotlight Surface (Aceternity UI pattern, warm paper sheen) */
+.spot {
+  position: relative;
+  overflow: hidden;
+}
+.spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in oklab, var(--ochre) 14%, transparent),
+    transparent 68%
+  );
+  transition: opacity 0.28s var(--ease);
+  z-index: 0;
+}
+.spot:hover::before {
+  opacity: 1;
+}
+.spot > * {
+  position: relative;
+  z-index: 1;
+}
+:root[data-theme="dark"] .spot::before {
+  background: radial-gradient(
+    340px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 215, 154, 0.13),
+    transparent 68%
+  );
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .spot::before {
+    background: radial-gradient(
+      340px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(255, 215, 154, 0.13),
+      transparent 68%
+    );
+  }
+}
+
+/* Delegated spotlight rim on virtualized Atlas .tile (NEVER mutates .tile transform!) */
+.tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    240px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in oklab, var(--ochre) 20%, transparent),
+    transparent 70%
+  );
+  transition: opacity 0.24s var(--ease);
+  z-index: 2;
+}
+.tile[data-spot-active="1"]::after {
+  opacity: 1;
+}
+:root[data-theme="dark"] .tile::after {
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 215, 154, 0.18),
+    transparent 70%
+  );
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tile::after {
+    background: radial-gradient(
+      260px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(255, 215, 154, 0.18),
+      transparent 70%
+    );
+  }
+}
+
+/* 3D Perspective Illustration Tilt + Paper Sheen Glare (Aceternity + Cult UI) */
+.entry-art.is-tilt {
+  position: relative;
+  perspective: 960px;
+}
+.entry-art.is-tilt .illo {
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transform-style: preserve-3d;
+  transition: transform 0.5s var(--ease), box-shadow 0.35s var(--ease);
+  will-change: transform;
+}
+.entry-art.is-tilt[data-tilting="1"] .illo {
+  transition: transform 0.08s linear, box-shadow 0.3s var(--ease);
+  box-shadow: 0 28px 54px -26px rgba(24, 30, 50, 0.38);
+}
+.entry-art-glare {
+  position: absolute;
+  inset: 0;
+  margin: 0 auto;
+  border-radius: var(--r-lg);
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    280px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(255, 252, 244, 0.24),
+    transparent 62%
+  );
+  transition: opacity 0.28s var(--ease);
+}
+.intro .entry-art-glare {
+  max-width: 340px;
+}
+@media (max-width: 559px) {
+  .intro .entry-art-glare,
+  .sheet .entry-art-glare {
+    max-width: 280px;
+  }
+}
+.entry-art.is-tilt[data-tilting="1"] .entry-art-glare {
+  opacity: 1;
+}
+
+/* Animate UI micro-motions on icons & tactile switches */
+.dock-ico svg {
+  transition: transform 0.32s var(--spring);
+}
+.dock-card:hover .dock-ico svg {
+  transform: rotate(-7deg) scale(1.1);
+}
+.search-pill svg {
+  transition: transform 0.3s var(--spring);
+}
+.search-pill:hover svg {
+  transform: rotate(-12deg) scale(1.08);
+}
+.theme-btn svg {
+  transition: transform 0.42s var(--spring);
+}
+.theme-btn:hover svg {
+  transform: rotate(22deg) scale(1.08);
+}
+.streak.is-on svg {
+  animation: flame-breathe 2.8s ease-in-out infinite;
+}
+@keyframes flame-breathe {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.12) rotate(-4deg);
+  }
+}
+
+/* Tactile spring switch thumb stretch on press (Animate UI) */
+.switch::after {
+  transition: transform 0.34s var(--spring), width 0.2s var(--ease);
+}
+.toggle:active .switch::after {
+  width: 27px;
+}
+.toggle input:checked:active + .switch::after {
+  transform: translateX(15px);
+}
+
+/* Crisp Palette & Sheet pop-blur entrance */
+.palette {
+  animation: palette-pop 0.3s var(--spring) both;
+}
+@keyframes palette-pop {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translate3d(0, -10px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Pigment celebration burst container (React Bits WAAPI particles) */
+.pigment-burst {
+  position: fixed;
+  z-index: 120;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.pigment-burst > span {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  display: block;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app::before,
+  .journey.has-beam::after,
+  .shiny-num,
+  .shiny-badge,
+  .streak.is-on svg,
+  .stagger-in > *,
+  .text-reveal .eyebrow,
+  .text-reveal .display,
+  .entry-body .headword,
+  .palette {
+    animation: none !important;
+  }
+  .entry-art.is-tilt .illo,
+  .btn-magnetic {
+    transform: none !important;
+  }
+  .spot::before,
+  .tile::after,
+  .entry-art-glare,
+  .pigment-burst {
+    display: none !important;
+  }
+}

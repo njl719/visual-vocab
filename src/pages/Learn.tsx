@@ -4,6 +4,7 @@ import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import type { Entry, WordRef } from "../atlas/types";
 import { getPlaybackState, play, playSequence, playSlow, preloadAudio, stopAudio, subscribePlayback, unlockAudio } from "../lib/audio";
 import { burst } from "../lib/burst";
+import { spawnPigmentBurst } from "../ui/motion";
 import { buildImageFallbackUrl, prefetchImagesBounded } from "../lib/media";
 import { cue } from "../lib/sound";
 import { go, openWord } from "../lib/router";
@@ -318,6 +319,7 @@ function Intro({ step }: { step: Step }) {
     stopAudio();
     const s = store.get().settings;
     if (s.sfx && !s.muteMode) void cue("correct");
+    spawnPigmentBurst(document.querySelector<HTMLElement>(".btn-skip-mastered"), 14);
     skipIntroAsMastered(step.id);
     toast("已标记掌握，本词将跳过后续测验");
     advance(elapsed());

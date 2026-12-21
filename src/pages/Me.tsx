@@ -27,6 +27,7 @@ import { applyMutePreference, applySpellPreference, recommendedDailyNew } from "
 import { DEFAULT_FSRS_WEIGHTS, isMastered } from "../store/srs";
 import { dayKey, exportBackup, importBackup, resetProgress, store, useStore, type Settings } from "../store/store";
 import { toast } from "../ui/Toast";
+import { NumberTicker, useSpotlightHandlers } from "../ui/motion";
 import {
   cacheOfflinePack,
   formatStorageBytes,
@@ -336,41 +337,42 @@ export function Me() {
     () => recommendedDailyNew(remainingNew, settings.examDate),
     [remainingNew, settings.examDate],
   );
+  const spot = useSpotlightHandlers<HTMLElement>();
 
   return (
     <div className="page me">
-      <header className="page-head">
+      <header className="page-head text-reveal">
         <p className="eyebrow">我的</p>
         <h1 className="display">你的星空</h1>
       </header>
 
-      <dl className="stat-strip" aria-label="学习统计">
-        <div>
+      <dl className="stat-strip stagger-in" aria-label="学习统计">
+        <div className="spot" {...spot}>
           <dt>连续学习</dt>
           <dd>
-            {streakOf(progress.days)}
+            <NumberTicker value={streakOf(progress.days)} />
             <small>天</small>
           </dd>
         </div>
-        <div>
+        <div className="spot" {...spot}>
           <dt>已点亮</dt>
-          <dd>{stats.learned.toLocaleString()}</dd>
+          <dd><NumberTicker value={stats.learned} /></dd>
         </div>
-        <div>
+        <div className="spot" {...spot}>
           <dt>长期记住</dt>
-          <dd>{stats.mastered.toLocaleString()}</dd>
+          <dd><NumberTicker value={stats.mastered} /></dd>
         </div>
-        <div>
+        <div className="spot" {...spot}>
           <dt>首次正确率</dt>
           <dd>
-            {stats.accuracy}
+            <NumberTicker value={stats.accuracy} />
             <small>%</small>
           </dd>
         </div>
-        <div>
+        <div className="spot" {...spot}>
           <dt>学习时长</dt>
           <dd>
-            {stats.minutes}
+            <NumberTicker value={stats.minutes} />
             <small>分钟</small>
           </dd>
         </div>
