@@ -5,6 +5,7 @@ import { go, openWord } from "../lib/router";
 import { unlockAudio } from "../lib/audio";
 import { cue } from "../lib/sound";
 import { mediaUrl } from "../lib/media";
+import { CURATED_KAOYAN_WORDS, KAOYAN_EXAM_INTEL } from "../lib/kaoyanExam";
 import { hashSeed } from "../lib/text";
 import { analyzeDrills, buildDrillSession, type DrillKind } from "../store/drills";
 import { applySmoothBacklog, buildSession, masteredCount, todayPlan } from "../store/session";
@@ -101,6 +102,21 @@ export function Today() {
   const learned = Object.keys(progress.cards).length;
   const mastered = masteredCount(progress);
   const teaser = (active ? active.newIds : plan.fresh).slice(0, 5).map((id) => atlas.byId.get(id)!).filter(Boolean);
+  const deckCards = teaser.slice(0, 3);
+  const marqueeItems = useMemo(() => {
+    const out: { id: string; word: string; exam: string }[] = [];
+    for (const word of CURATED_KAOYAN_WORDS) {
+      const intel = KAOYAN_EXAM_INTEL[word];
+      if (!intel?.polysemy) continue;
+      const hit = atlas.byWord?.get(word.toLowerCase());
+      if (!hit) continue;
+      const shortExam = intel.polysemy.exam.split(/[；;/，,]/)[0]?.trim() || intel.polysemy.exam;
+      out.push({ id: hit.id, word: hit.word, exam: shortExam });
+      if (out.length >= 16) break;
+    }
+    return out;
+  }, [atlas]);
+  const polyRatio = Math.min(100, Math.round((drills.polysemyIds.length / Math.max(1, atlas.count)) * 100));
   const spot = useSpotlightHandlers<HTMLElement>();
   const mag = useMagneticHandlers<HTMLButtonElement>(4.5);
 
@@ -115,8 +131,12 @@ export function Today() {
 
       <section className={`journey has-beam ${total === 0 && !active ? "is-clear" : ""}`}>
         <img className="journey-art" src={mediaUrl("brand/hero.webp") ?? undefined} alt="" fetchPriority="high" />
-        <div className="journey-body">
-          {active ? (
+        <div className="journey-layout">
+          <div className="journey-body">
+            <span className="hero-pill">
+              <Sparkles size={12} aria-hidden="true" /> 2027 考研英语 · {atlas.count.toLocaleString()} 词图鉴
+            </span>
+            {active ? (
             <>
               <p className="eyebrow eyebrow-light">旅程进行中</p>
               <h2>
@@ -177,11 +197,11 @@ export function Today() {
           )}
           <div className="journey-actions">
             {active || total > 0 ? (
-              <button className="btn btn-primary btn-xl btn-magnetic" {...mag} onClick={() => start()}>
+              <button className="btn btn-primary btn-xl btn-magnetic btn-shimmer" {...mag} onClick={() => start()}>
                 {active ? "继续旅程" : "开始今天的旅程"} <ArrowRight size={20} />
               </button>
             ) : (
-              <button className="btn btn-primary btn-xl btn-magnetic" {...mag} onClick={() => start({ extra: 5 })}>
+              <button className="btn btn-primary btn-xl btn-magnetic btn-shimmer" {...mag} onClick={() => start({ extra: 5 })}>
                 再认识 5 个新词 <Sparkles size={18} />
               </button>
             )}
@@ -209,8 +229,55 @@ export function Today() {
               </button>
             </div>
           )}
+          </div>
+          {deckCards.length > 0 && (
+            <div className="hero-deck" aria-label="今日精选词卡预览">
+              {deckCards.map((w, i) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  className={`hero-polaroid card-${i}`}
+                  onClick={() => openWord(w.id)}
+                  title={`${w.word} · ${w.zh}`}
+                  aria-label={`预览 ${w.word}`}
+                >
+                  <Illustration src={atlas.img(w, "thumb")} word={w.word} topic={w.topic} eager />
+                  <span lang="en">{w.word}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
+
+      {marqueeItems.length > 0 && (
+        <div className="poly-marquee" aria-label="高频熟词僻义速览">
+          <span className="poly-marquee-label">
+            <Sparkles size={11} aria-hidden="true" /> 僻义速览
+          </span>
+          <div className="poly-marquee-viewport">
+            <div className="poly-marquee-track">
+              {[0, 1].map((dup) => (
+                <div className="poly-marquee-group" key={dup} aria-hidden={dup === 1}>
+                  {marqueeItems.map((item) => (
+                    <button
+                      key={`${dup}-${item.id}`}
+                      type="button"
+                      className="poly-chip"
+                      tabIndex={dup === 1 ? -1 : 0}
+                      onClick={() => openWord(item.id)}
+                    >
+                      <b lang="en">{item.word}</b>
+                      <i>→</i>
+                      <span>{item.exam}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <nav className="kaoyan-dock stagger-in" aria-label="考研核心专项入口">
         <button
@@ -226,6 +293,9 @@ export function Today() {
             <b>熟词僻义</b>
             <strong><NumberTicker value={drills.polysemyIds.length} /></strong>
             <small>真题考义图鉴</small>
+            <span className="dock-meter" aria-hidden="true">
+              <i style={{ width: `${Math.max(12, polyRatio)}%` }} />
+            </span>
           </span>
           <ArrowRight className="dock-arrow" size={15} aria-hidden="true" />
         </button>
@@ -246,6 +316,9 @@ export function Today() {
               <em>组</em>
             </strong>
             <small>形近词成对特训</small>
+            <span className="dock-pairs" aria-hidden="true">
+              <i /><i /><i /><i /><i /><i />
+            </span>
           </span>
           <ArrowRight className="dock-arrow" size={15} aria-hidden="true" />
         </button>
@@ -268,6 +341,7 @@ export function Today() {
               {(progress.customWords ?? []).length > 0 && <em>词</em>}
             </strong>
             <small>粘贴文章一键入库</small>
+            <span className="dock-tag" aria-hidden="true">一键识别 · 自动入库</span>
           </span>
           <ArrowRight className="dock-arrow" size={15} aria-hidden="true" />
         </button>
@@ -290,6 +364,9 @@ export function Today() {
               {!settings.fsrsWeights && <em>条</em>}
             </strong>
             <small>遗忘曲线与同步</small>
+            <span className="dock-meter is-sky-meter" aria-hidden="true">
+              <i style={{ width: settings.fsrsWeights ? "100%" : `${Math.max(10, Math.min(100, ((progress.reviewLogs ?? []).length / 30) * 100))}%` }} />
+            </span>
           </span>
           <ArrowRight className="dock-arrow" size={15} aria-hidden="true" />
         </button>
@@ -461,7 +538,10 @@ function WordOfDay() {
   const conciseZh = formatWotdGloss(pick.zh);
   return (
     <section className="panel wotd spot" {...spot} onClick={() => openWord(pick.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openWord(pick.id)} aria-label={`今日一词：${pick.word}`}>
-      <Illustration src={atlas.img(pick)} word={pick.word} topic={pick.topic} eager className="wotd-art" />
+      <div className="wotd-art-wrap">
+        <Illustration src={atlas.img(pick)} word={pick.word} topic={pick.topic} eager className="wotd-art" />
+        <span className="wotd-badge">{atlas.cefr[pick.cefr]}</span>
+      </div>
       <div className="wotd-head">
         <h3 className="eyebrow">今日一词</h3>
         <p className="wotd-word" lang="en">
